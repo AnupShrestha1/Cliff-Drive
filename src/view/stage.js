@@ -103,6 +103,35 @@ export class Stage {
   /** Builds every shader on this road while the shutter is still down, or the first bus or goat to come into sight would freeze the picture. */
   warm() { this.renderer.compile(this.scene, this.camera); }
 
+  /**
+   * Has every program made that this scene needs, for the screen, for a mirror (which needs its own) and for the sun's shadows.
+   * All of them are started before any is waited for, so the machine can work on many at a time.
+   */
+  rehearse() {
+    const r = this.renderer, [glass] = this.glass, [cam] = this.mirrorCams, mirror = (what) => { r.setRenderTarget(glass); r[what](this.scene, cam); r.setRenderTarget(null); };
+    this.warm(); mirror('compile');
+    this.rehearseShadows();
+    this.render(); mirror('render');
+  }
+  /**
+   * Every shadow is drawn with one material, and three.js only looks for the program that fits when it goes from single things to rows of the
+   * same thing, or to rows in many colours. Whatever comes first after such a change decides, so here each kind gets to be the first.
+   */
+  rehearseShadows() {
+    const g = new THREE.BoxGeometry(0.1, 0.1, 0.1), all = new THREE.Group(), map = new THREE.Texture(), away = new THREE.PerspectiveCamera(1, 1, 0.01, 0.02);
+    const add = (o) => { o.castShadow = true; all.add(o); return o; }, row = (m) => add(new THREE.InstancedMesh(g, m, 1));
+    row(new THREE.MeshBasicMaterial());
+    for (const side of [THREE.FrontSide, THREE.DoubleSide]) for (const m of [new THREE.MeshBasicMaterial({ side }), new THREE.MeshBasicMaterial({ side, map })]) { add(new THREE.Mesh(g, m)); row(m); row(m).setColorAt(0, new THREE.Color()); }
+    for (const o of all.children) if (o.isInstancedMesh) o.setMatrixAt(0, new THREE.Matrix4());
+    all.position.copy(this.sun.target.position);
+    away.position.set(0, 1e4, 0);
+    this.scene.add(all);
+    this.renderer.render(this.scene, away); // only the sun sees them
+    this.scene.remove(all);
+    for (const o of all.children) if (o.isInstancedMesh) o.dispose();
+    g.dispose();
+  }
+
   /** `mirrors`: where each wing mirror goes on screen, in the order of mirrorCams. */
   render(mirrors) {
     const r = this.renderer;

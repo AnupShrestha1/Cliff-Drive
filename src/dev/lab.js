@@ -66,13 +66,13 @@ const lab = (window.lab = {
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); // waits until the graphics chip is done
       const t3 = performance.now();
       if (sim.time > 3) { ms.push(t3 - t0); calls += renderer.info.render.calls; tris += renderer.info.render.triangles; worst.sim = Math.max(worst.sim, t1 - t0); worst.view = Math.max(worst.view, t2 - t1); worst.draw = Math.max(worst.draw, t3 - t2); }
-      if (!early && sim.truck.pos.z > from + 200) early = renderer.info.programs.length;
+      if (!early && sim.time > 3) early = renderer.info.programs.length; // from here on every new one is a stutter; on a page that has shown other roads they may be there already
       // is everything the truck could run into there to be seen?
       if (view.props.traffic) for (const o of [...sim.vehicles, ...sim.slabs, ...sim.goats]) if (Math.abs((o.ground || o.p).z - sim.truck.pos.z) < 60 && !hazards.has(o)) { hazards.add(o); const P = view.props; if (![...P.traffic.map((q) => q.o), ...P.slabs.map((q) => q.s), ...P.goats.map((q) => q.g)].includes(o)) missing++; }
       if (sim.truck.pos.z > at + part) { close(); await breath(); } else if (ms.length % 60 === 0) await breath();
     }
     if (ms.length > 60) close();
-    return { road, state: sim.state, met: hazards.size, missing, programsAt200: early, worst: Object.fromEntries(Object.entries(worst).map(([k, q]) => [k, +q.toFixed(1)])), rows };
+    return { road, state: sim.state, met: hazards.size, missing, programsAtStart: early, worst: Object.fromEntries(Object.entries(worst).map(([k, q]) => [k, +q.toFixed(1)])), rows };
   },
   async shot(name, w = 1280, h = 720, mirror) {
     stage.resize(w, h);

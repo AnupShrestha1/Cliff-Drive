@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "bash tests/all.sh",
     "test:cargo": "node tests/cargo.mjs",
+    "test:endless": "bash tests/endless.sh",
     "test:parked": "node tests/parked.mjs",
     "test:switches": "node tests/switches.mjs",
     "test:trucks": "bash tests/trucks.sh",

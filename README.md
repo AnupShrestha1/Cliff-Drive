@@ -16,6 +16,8 @@ Ten roads: a stranded bus to squeeze past, slabs that crack under the wheels, go
 - **Electric Tipper**: full pull from standstill, slows itself downhill, hums instead of rattling.
 - **Quarry Dumper**: slow, strong, on huge tyres.
 
+**Endless** opens once Quarry Road is delivered: one unbroken road that is made up afresh for every run, builds itself ahead of the truck and is taken away behind it. There is no dump yard and only one life. Every 100 m milestone pays on the spot for what is still in the bed, more and more as you go, and the money is yours even if you go over the edge.
+
 Boulders are only the first load. As roads open you are trusted with watermelons, which roll and burst; goats, which jump when you honk and bail out under parachutes; sofas, piled above the sides; and a grand piano, which pays the most and is all or nothing.
 
 In the workshop the Hauler, the cab-over and the Long-nose can each swap its tipping bed for a jointed trailer. A trailer carries 25 to 40 per cent more boulders, cuts the corner on every bend, and tips sideways: pull up along the log and pour the load over the edge.
@@ -30,7 +32,7 @@ In the workshop the Hauler, the cab-over and the Long-nose can each swap its tip
 | Tip the bed up / down | E Q | TIP UP / DOWN (in the yard) |
 | Horn | H | horn button |
 | Camera (chase, cabin, wheel, cliff) | C | camera button |
-| Back to the last milestone | R twice (once if the truck is stuck or empty) | pause menu |
+| Back to the last milestone (not on Endless) | R twice (once if the truck is stuck or empty) | pause menu |
 | Both mirrors, pause | M, P | pause menu and button |
 | Cab switches: engine, lights, hazard, wipers | I, L, B, N | switch panel |
 | Cab switches: parking brake, exhaust brake, low range, diff lock | X, V, G, T | switch panel |
@@ -46,6 +48,9 @@ npm run build    # static site in dist/
 npm test         # a robot drives all ten roads to the yard
 npm run test:yard   # the robot turns, reverses to the log and tips on every road
 npm run test:switches # does every cab switch do its job
+npm run test:endless  # the endless road: shape, hazards, picture, pay, and a robot on six of them
+bash tests/endless.sh long  # every truck and trailer on it, and two runs of 5 km (about half an hour)
+node tests/endless-drive.mjs 7 1500 # one endless road: its number, how many metres, from where
 npm run test:parked  # a parked truck must not shed its heap
 node tests/load.mjs 3 1.5  # how much of the load survives one road (0 to 9) at a given pace
 npm run test:cargo  # every load must start full and stay put while parked
@@ -56,12 +61,13 @@ npm run test:trucks # the same ten roads in each of the older trucks, with and w
 JOBS=6 bash tests/trucks.sh trike rocket army twelve electric dumper # and in the six newer ones
 ```
 
-`lab.html` (development only) stages any road at any point and takes pictures of it.
+`lab.html` (development only) stages any road at any point and takes pictures of it. In its console, `lab.endless(7, 500)` goes 500 m along endless road 7, and `await lab.soak(-7, 3000)` drives it for 3 km and reports memory, drawing work and slow pictures (reload the page first: programs made for another road hide the ones that come too late).
 
 ## How it is put together
 
 - `src/sim/` is the game with no graphics: road shapes, truck physics (Rapier), boulders, traffic, goats. It runs in Node, which is how the tests drive it.
 - `src/view/` draws it with Three.js. `src/ui.js` is the menus and dials, styled by `src/menu.css` (between drives) and `src/style.css` (while driving); `src/signs.js` holds one hazard sign per road. `src/audio.js` makes every sound in code.
+- `src/sim/endless.js` is the road without an end: it is laid in legs of 100 m, and any stretch can be worked out again from the road's number alone. `src/sim/planner.js` picks each leg's hazards by fixed rules of fairness. `src/sim/world.js` keeps ground and hazards only near the truck, `src/view/endlessterrain.js` draws it in sections, and what it pays is in `src/save.js`.
 - `src/levels.js` lists the ten roads. `src/sim/trucks.js` lists the trucks and their trailers: size, weight, axles, price.
 - `src/sim/cargo.js` lists the loads: pay, weight, grip, how they stack and what is said when one falls. `src/view/cargoview.js` draws them, and their splats, parachutes and splinters. The models and pictures come from `assets-src/cargo/`.
 - `assets-src/` holds the Blender models and the Python scripts that build them; `tools/make_textures.py` paints the rock, dirt and grass.

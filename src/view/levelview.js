@@ -49,7 +49,7 @@ export class LevelView {
   rehearse() {
     const all = this.props.sample();
     this.stage.scene.add(all);
-    this.stage.render();
+    this.stage.rehearse();
     this.stage.scene.remove(all);
     this.props.free(all);
   }
