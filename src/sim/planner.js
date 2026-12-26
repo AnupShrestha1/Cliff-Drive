@@ -1,0 +1,67 @@
+import { smooth, lerp } from './noise.js';
+
+/*
+ * Decides what stands on each 100 m of an endless road. Whatever it draws must be passable by a careful driver in any truck:
+ * clear road between things, never the same twice running, and nothing that needs a run-up where there is none.
+ */
+const LEG = 100, CLEAR = 8, APART = 14; // metres in a leg, free on both sides of a milestone, and free between two things
+const DROP_WIDE = 20; // the ledge beside a landslip is wider for this long
+
+/** How far into its worst the road is, 0 to 1. */
+export const hardness = (z) => smooth(0, 1500, z);
+
+const ODDS = { slabs: 3, parked: 3, bank: 2, goats: 2, rockfall: 2, slide: 2, bridge: 2.4, oncoming: 2.4, stream: 1.2, mud: 3.5, ice: 3.5 };
+const WHOLE = ['bridge', 'oncoming']; // these need a leg to themselves
+const ONLY = { mud: ['monsoon'], ice: ['snow'], stream: ['coast', 'monsoon', 'gorge'] };
+const KINDS = ['jeep', 'auto', 'tanker', 'tipper', 'bus'];
+
+/**
+ * @param n the leg, from 100n to 100n + 100
+ * @param rand random numbers for this leg alone
+ * @param ctx { theme, last: the kind of thing last met, gradeOver(a, b), bendOver(a, b): the steepest and the tightest between two places, bridgeFits(zone) }
+ */
+export function planLeg(n, rand, { theme, last, gradeOver, bendOver, bridgeFits }) {
+  const z0 = n * LEG, h = hardness(z0), leg = { n, milestone: n ? z0 : null, zones: [], hazards: [], last };
+  if (!n) return leg;
+  const span = (a, b) => a + rand() * (b - a), whole = (a, b) => Math.floor(span(a, b + 1));
+  const vehicle = () => ({ kind: KINDS[whole(0, KINDS.length - 1)], paint: whole(0, 3) });
+  /** Somewhere in [a, b] for something `len` long; of a few tries, the one where `bad` is least, and none at all if that is still over `most`. */
+  const spot = (a, b, len, bad = () => 0, most = Infinity) => {
+    let best = null, least = Infinity;
+    for (let i = 0; i < 8; i++) { const z = span(a, b - len), s = bad(z, z + len); if (s < least) { least = s; best = z; } }
+    return least <= most ? best : null;
+  };
+
+  // each tries to stand between a and b, and says whether it could
+  const make = {
+    slabs(a, b) { const len = span(7, lerp(9, 16, h)); leg.zones.push({ type: 'slabs', z: spot(a, b, len), len }); return true; },
+    bank(a, b) { const len = span(16, 28); leg.zones.push({ type: 'bank', z: spot(a, b, len), len, amount: lerp(0.5, 1, rand() * (0.4 + 0.6 * h)) }); return true; },
+    stream(a, b) { leg.zones.push({ type: 'stream', z: spot(a, b, 8), len: 8 }); return true; },
+    slide(a, b) { const len = span(11, 14), z = spot(a, b, DROP_WIDE); leg.zones.push({ type: 'slide', z: z + (DROP_WIDE - len) / 2, len }, { type: 'wide-drop', z, len: DROP_WIDE, amount: 0.8 }); return true; },
+    mud: (a, b) => slippery('mud', a, b),
+    ice: (a, b) => slippery('ice', a, b),
+    goats(a, b) { leg.hazards.push({ type: 'goats', z: spot(a, b, 9) + 3, count: whole(3, 5) }); return true; },
+    rockfall(a, b) { leg.hazards.push({ type: 'rockfall', z: spot(a, b, 12) + 6, count: whole(5, 7 + Math.round(3 * h)) }); return true; },
+    parked(a, b) { leg.hazards.push({ type: 'parked', ...vehicle(), z: spot(Math.max(a, z0 + 14), Math.min(b, z0 + 86), 16, bendOver) + 8 }); return true; }, // a squeeze is never also a hairpin
+    oncoming() { const bay = spot(z0 + 10, z0 + 44, 20, bendOver) + 10; leg.zones.push({ type: 'wide-wall', z: bay - 10, len: 20, amount: 2.7 }); leg.hazards.push({ type: 'oncoming', ...vehicle(), bay, from: bay + 38 }); return true; },
+    bridge() {
+      for (let i = 0; i < 6; i++) { const q = { type: 'bridge', z: Math.round(span(z0 + 40, z0 + 74)), len: whole(12, 17), weak: lerp(0.25, 0.5, h) }; if (bridgeFits(q)) return leg.zones.push(q), true; }
+      return false;
+    },
+  };
+  const slippery = (type, a, b) => { const len = span(16, 28), z = spot(a, b, len, gradeOver, 0.049); if (z === null) return false; leg.zones.push({ type, z, len }); return true; };
+
+  const place = (a, b, but) => {
+    const left = Object.keys(ODDS).filter((k) => k !== leg.last && !but.includes(k) && (!ONLY[k] || ONLY[k].includes(theme)));
+    while (left.length) {
+      let t = rand() * left.reduce((s, k) => s + ODDS[k], 0), i = 0;
+      while (i < left.length - 1 && (t -= ODDS[left[i]]) > 0) i++;
+      const [kind] = left.splice(i, 1);
+      if (make[kind](a, b)) return (leg.last = kind);
+    }
+  };
+  const a = z0 + CLEAR, b = z0 + LEG - CLEAR, mid = z0 + LEG / 2, two = rand() < h;
+  const first = place(a, two ? mid - APART / 2 : b, n < 3 ? WHOLE : []); // the first two legs ask for one small thing each
+  if (two && !WHOLE.includes(first)) place(mid + APART / 2, b, WHOLE);
+  return leg;
+}

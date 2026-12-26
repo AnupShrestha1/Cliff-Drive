@@ -1,5 +1,6 @@
 import { Track, easeLine } from './track.js';
-import { rng, noise1, smooth, lerp } from './noise.js';
+import { planLeg, hardness } from './planner.js';
+import { rng, noise1, lerp } from './noise.js';
 
 /*
  * One road without an end. It is laid in legs of 100 m, each with its own hazards, and stays laid: a leg never changes once it is there,
@@ -9,9 +10,6 @@ export const LEG = 100;
 const SPARE = 100; // metres either side that a leg's line is solved with, so that neighbours agree where they meet
 const FAR = 1e9; // as good as endless, and still a number that can be counted with
 const LANDS = [{ theme: 'coast' }, { theme: 'monsoon', rain: 0.5, steep: 1.5 }, { theme: 'gorge' }, { theme: 'snow' }];
-
-/** How far into its worst the road is, 0 to 1. */
-export const hardness = (z) => smooth(0, 1500, z);
 
 /** The road that belongs to a number. The same number always gives the same road. */
 export function endlessLevel(seed) {
@@ -53,8 +51,15 @@ export class EndlessTrack extends Track {
   /** Decides what is on a leg. */
   plan(n) {
     if (this.legs.has(n)) return;
-    const r = rng(this.seed * 7919 + n * 104729 + 1), z0 = n * LEG;
-    const leg = { n, milestone: n ? z0 : null, zones: n % 4 === 3 ? [40, 46, 52, 58, 64, 70].map((d) => ({ type: 'bridge', z: z0 + d, len: 15, weak: 0.4 })).filter((q) => this.bridgeFits(n, q)).slice(0, 1) : [], hazards: [], fits: [] };
+    const r = rng(this.seed * 7919 + n * 104729 + 1), z0 = n * LEG, most = (f) => (a, b) => { let m = 0; for (let z = Math.floor(a); z <= b; z++) m = Math.max(m, Math.abs(f(z))); return m; };
+    let plain = null; // the line as it runs without a bridge on this leg
+    const leg = planLeg(n, r, {
+      theme: this.def.theme, last: this.legs.get(n - 1)?.last ?? null,
+      gradeOver: most((z) => this.hy(z + 0.5) - this.hy(z - 0.5)),
+      bendOver: most((z) => (plain ||= this.probe(this.solve(n))).curvature(z - n * LEG + SPARE - 30)),
+      bridgeFits: (zone) => this.bridgeFits(n, zone),
+    });
+    leg.fits = [];
     const from = n ? 2 : 26, holes = Math.round(lerp(4, 10, hardness(z0 + LEG / 2)) * (LEG - from) / (LEG - 2));
     leg.potholes = this.dig(r, holes, z0 + from, LEG - 2 - from);
     this.legs.set(n, leg);
@@ -68,9 +73,12 @@ export class EndlessTrack extends Track {
     return easeLine(base, bend, 12.5, 0);
   }
 
+  /** Something that measures the bends of a line that is not part of the road, or not yet. */
+  probe(line) { return Object.assign(Object.create(Track.prototype), { line }); }
+
   /** Can a bridge go there? It needs a straight run-up for a long truck, and must not squeeze the bends around it. */
   bridgeFits(n, zone) {
-    const line = this.solve(n, [...(this.legs.get(n - 1)?.zones || []), zone]), probe = Object.assign(Object.create(Track.prototype), { line });
+    const probe = this.probe(this.solve(n, [...(this.legs.get(n - 1)?.zones || []), zone]));
     for (let z = n * LEG - 30; z <= n * LEG + LEG + 2; z += 0.5) {
       if (Math.abs(probe.curvature(z - n * LEG + SPARE - 30)) > 1 / (z >= zone.z - 22 && z <= zone.z + zone.len + 5 ? 40 : 12)) return false;
     }
