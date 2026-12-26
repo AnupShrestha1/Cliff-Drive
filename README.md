@@ -2,7 +2,7 @@
 
 Drive a loaded Indian tipper truck along cliff roads that were never meant for one. Keep the wheels on the ledge, the boulders in the bed, and tip the lot over the edge at the far end.
 
-**Play: https://anupshrestha1.github.io/Cliff-Drive/**
+**Play: https://anupshrestha1.com.np/Cliff-Drive/**
 
 ![The truck on the quarry road](docs/road.jpg)
 
@@ -42,3 +42,7 @@ npm run test:yard   # the robot turns, reverses to the log and tips on every roa
 - `src/view/` draws it with Three.js. `src/ui.js` and `src/style.css` are the menus and dials. `src/audio.js` makes every sound in code.
 - `src/levels.js` lists the ten roads.
 - `assets-src/` holds the Blender models and the Python scripts that build them; `tools/make_textures.py` paints the rock, dirt and grass.
+
+## Publishing
+
+`npm run build`, then push the contents of `dist/` to the `gh-pages` branch. For a game portal, build with `VITE_PLATFORM=crazygames` or `VITE_PLATFORM=playgama` set.
