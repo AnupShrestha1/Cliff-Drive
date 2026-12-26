@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "bash tests/all.sh",
-    "test:yard": "node tests/yard.mjs all"
+    "test:yard": "node tests/yard.mjs all && node tests/empty.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

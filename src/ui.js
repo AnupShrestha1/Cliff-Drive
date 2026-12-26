@@ -165,7 +165,7 @@ export class UI {
   slip(level, r, info, next) {
     const row = (t, v) => (v ? `<dt>${t}</dt><dd class="${v < 0 ? 'bad' : ''}">${v < 0 ? '−' : ''}${rupees(Math.abs(v))}</dd>` : '');
     const half = info.yard ? `<dt>${info.yard} left on the yard floor</dt><dd>half pay</dd>` : '';
-    this.show('slip', `<div class="slipwrap"><div class="slip"><h2>WEIGHBRIDGE SLIP<small>तौल पर्ची · ${level.hi}</small></h2>${r.stars === 3 ? '<div class="stamp">OK<br>TESTED</div>' : ''}
+    this.show('slip', `<div class="slipwrap"><div class="slip"><h2>WEIGHBRIDGE SLIP<small>तौल पर्ची · ${level.hi}</small></h2>${r.stars === 3 ? '<div class="stamp">OK<br>TESTED</div>' : r.stars === 0 ? '<div class="stamp">SHORT<br>LOAD</div>' : ''}
       ${flowers(r.stars)}<dl><dt>${info.chute + info.yard} of ${info.total} boulders delivered</dt><dd>${rupees(r.load)}</dd>${half}${row('Not a scratch', r.care)}${row('Before time', r.quick)}${row('Panel beating', -r.repair)}${row(`Crane, ${info.falls} ${info.falls === 1 ? 'fall' : 'falls'}`, -r.crane)}<dt class="sum">In hand</dt><dd class="sum" id="sum">${rupees(0)}</dd></dl>
       <div class="row">${next ? '<button class="word main" data-do="next" data-first>Next road</button>' : ''}<button class="word plain" data-do="again" ${next ? '' : 'data-first'}>Drive it again</button><button class="word" data-do="shop">Workshop</button><button class="word plain" data-do="home">All roads</button></div></div></div>`);
   }

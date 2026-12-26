@@ -21,8 +21,8 @@ export const UPGRADES = [
 export function payout(level, { delivered, total, damage, time, falls }) {
   const share = delivered / total;
   const load = Math.round((level.pay * share) / 10) * 10;
-  const care = damage < 3 && falls === 0 ? Math.round((level.pay * 0.2) / 10) * 10 : 0;
-  const quick = time < level.par ? Math.round((level.pay * 0.25 * Math.min(1, (level.par - time) / (level.par * 0.35) + 0.3)) / 10) * 10 : 0;
+  const care = damage < 3 && falls === 0 ? Math.round((level.pay * 0.2 * share) / 10) * 10 : 0;
+  const quick = time < level.par ? Math.round((level.pay * 0.25 * share * Math.min(1, (level.par - time) / (level.par * 0.35) + 0.3)) / 10) * 10 : 0;
   const repair = Math.min(Math.round(load * 0.4), Math.round((damage * level.pay * 0.004) / 10) * 10);
   const crane = Math.min(Math.round(load * 0.3), falls * 60);
   const stars = share >= 0.95 && falls === 0 && damage < 25 ? 3 : share >= 0.8 ? 2 : share >= 0.4 ? 1 : 0;

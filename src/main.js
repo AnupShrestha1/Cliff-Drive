@@ -191,9 +191,9 @@ function events() {
     if (mode !== 'drive') continue;
     if (e.type === 'spill') { ui.lose(); audio.stone(1); }
     else if (e.type === 'milestone') {
-      run.from = e.z; run.stones = Math.max(1, e.stones);
+      if (e.stones > 0) { run.from = e.z; run.stones = e.stones; } // no use coming back here with an empty truck
       audio.bell();
-      ui.toast(`${Math.round((sim.track.yard0 - e.z) / 10) * 10} m to go`, e.stones === sim.total ? 'Every boulder still on board' : `${e.stones} of ${sim.total} boulders on board`);
+      ui.toast(`${Math.round((sim.track.yard0 - e.z) / 10) * 10} m to go`, e.stones === sim.total ? 'Every boulder still on board' : !e.stones ? 'With nothing in the bed' : `${e.stones} of ${sim.total} boulders on board`);
     } else if (e.type === 'yard') { audio.bell(); ui.toast('पहुँच गए!', 'You made it. Now tip the load over the edge.'); }
     else if (e.type === 'fallen') {
       mode = 'fallen'; run.falls++; save.falls++; store();
@@ -209,10 +209,12 @@ function events() {
 function coach(inp, dt) {
   const t = sim.truck, z = t.pos.z, seen = save.seen, k = (s) => `<kbd>${s}</kbd>`;
   if (sim.atYard) {
+    if (sim.load.inBed + sim.load.chute + sim.load.yard === 0) return ui.hint('Nothing to tip. The clerk is not impressed.');
     if (t.tilt > 0.1) return ui.hint(sim.load.inBed > 1 ? `Hold ${k('E')} until the bed is empty` : 'Done. Paper is being stamped.', sim.load.inBed > 1 ? 'Hold TIP UP until the bed is empty' : 'Done. Paper is being stamped.');
     if (sim.atLog) return ui.hint(`Wheels on the log. Hold ${k('E')} to raise the bed`, 'Wheels on the log. Hold TIP UP');
     return ui.hint(`Swing towards the rock, then reverse with ${k('S')} until the back wheels touch the log`, 'Swing towards the rock, then hold BRAKE to reverse until the back wheels touch the log');
   }
+  if (sim.load.inBed === 0) return ui.hint(`The bed is empty. ${k('R')} goes back to when it was not`, 'The bed is empty. Pause, then "Back to last milestone"');
   if (!seen.go) { if (z > run.from + 9) { seen.go = 1; store(); } return ui.hint(`${k('W')} or ${k('↑')} to drive, ${k('A')} ${k('D')} to steer. No rush.`, 'Hold GO to drive. Turn the wheel to steer.'); }
   const goat = sim.goats.find((g) => g.state === 'graze' && g.z - z > 0 && g.z - z < 34);
   if (goat) return ui.hint(`Goats. Lean on the horn: ${k('H')}`, 'Goats. Lean on the horn.');

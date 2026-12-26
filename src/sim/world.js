@@ -494,7 +494,8 @@ export class Sim {
       }
       const inYard = truck.pos.z > track.yard0 + 2;
       if (inYard && !this.atYard) { this.atYard = true; this.emit('yard'); }
-      if (inYard && truck.tilt > 0.3 && this.load.inBed <= 1 && this.load.chute + this.load.yard > 0) {
+      const { inBed, chute, yard } = this.load, nothing = inBed + chute + yard === 0; // turning up with an empty truck ends the trip too
+      if (inYard && (nothing || (truck.tilt > 0.3 && inBed <= 1 && chute + yard > 0))) {
         this.empty = (this.empty || 0) + DT;
         if (this.empty > 1.6) this.finish();
       } else this.empty = 0;
