@@ -42,6 +42,21 @@ function solveBend(base, b) {
   return x;
 }
 
+/** Follows `base`, but stiffens (`bend`) wherever the line turns tighter than minR, until nothing is more than `enough` times too tight. 40 tries at most. */
+export function easeLine(base, bend, minR, enough) {
+  let x = base;
+  for (let pass = 0; pass < 40; pass++) {
+    x = solveBend(base, bend);
+    let worst = 0;
+    for (let i = 1; i < base.length - 1; i++) {
+      const m = (x[i + 1] - x[i - 1]) / 2, k = Math.abs(x[i + 1] - 2 * x[i] + x[i - 1]) / Math.pow(1 + m * m, 1.5) * minR;
+      if (k > 1) { bend[i] *= 1 + (k - 1) * 3; worst = Math.max(worst, k); }
+    }
+    if (worst < enough) break;
+  }
+  return x;
+}
+
 export class Track {
   constructor(def, hazards = []) {
     this.def = def;
@@ -59,22 +74,39 @@ export class Track {
     this.grade = def.grade || 0;
     this.zones = def.zones || [];
     this.yard0 = L - YARD;
+    this.lay(hazards, r);
+  }
+
+  /** Works out the whole road at once, from one end to the other. (An endless road does this a leg at a time.) */
+  lay(hazards, r) {
+    const { def, length: L } = this;
     this.layLine(def.minRadius ?? 12.5);
     this.tame(def.maxGrade ?? 0.13);
-    // the ledge is always just wide enough to pass whatever is parked on it, with more room on a bend
-    this.fits = hazards.filter((h) => h.type === 'parked').map((h) => {
-      const d = VEHICLES[h.kind];
-      let k = 0;
-      for (let z = h.z - 9; z <= h.z + 9; z += 1) k = Math.max(k, Math.abs(this.curvature(z)));
-      return { z: h.z, len: d[2] + 3.5, need: d[0] * 2 + 0.25 + (h.gap ?? 3.2) + Math.min(1.1, k * 11) };
-    });
-    this.potholes = [];
-    const n = Math.round(((L - 60) / 100) * (def.potholes ?? 6));
-    for (let i = 0; i < n; i++) {
-      this.potholes.push({ z: 26 + r() * (L - 80), u: (r() * 2 - 1) * (this.halfBase - 0.9), r: 0.5 + r() * 0.55, d: (0.07 + r() * 0.1) * Math.min(1.4, this.rough) });
-    }
-    this.potholes.sort((a, b) => a.z - b.z);
+    this.fits = hazards.filter((h) => h.type === 'parked').map((h) => this.fitFor(h));
+    this.potholes = this.dig(r, Math.round(((L - 60) / 100) * (def.potholes ?? 6)), 26, L - 80);
   }
+
+  /** The ledge is always just wide enough to pass whatever is parked on it, with more room on a bend. */
+  fitFor(h) {
+    const d = VEHICLES[h.kind];
+    let k = 0;
+    for (let z = h.z - 9; z <= h.z + 9; z += 1) k = Math.max(k, Math.abs(this.curvature(z)));
+    return { z: h.z, len: d[2] + 3.5, need: d[0] * 2 + 0.25 + (h.gap ?? 3.2) + Math.min(1.1, k * 11) };
+  }
+
+  /** `n` potholes somewhere in the `len` metres from z0, nearest first. */
+  dig(r, n, z0, len) {
+    const out = [];
+    for (let i = 0; i < n; i++) { const z = z0 + r() * len; out.push({ z, u: (r() * 2 - 1) * (this.halfAt(z) - 0.9), r: 0.5 + r() * 0.55, d: (0.07 + r() * 0.1) * Math.min(1.4, this.roughAt(z)) }); }
+    return out.sort((a, b) => a.z - b.z);
+  }
+
+  // What an endless road answers differently at different places. These are the same all along one of the ten roads.
+  halfAt() { return this.halfBase; }
+  roughAt() { return this.rough; }
+  zonesNear() { return this.zones; }
+  fitsNear() { return this.fits; }
+  potholesNear() { return this.potholes; }
 
   /** Eases the hills until a loaded tipper can climb them. */
   tame(maxG) {
@@ -105,17 +137,7 @@ export class Track {
     const n = this.length + 61, o = 30, base = new Float64Array(n), bend = new Float64Array(n).fill(3);
     for (let i = 0; i < n; i++) base[i] = this.baseX(i - o);
     for (const q of this.zones) if (q.type === 'bridge') for (let i = Math.floor(q.z - 10 + o); i <= q.z + q.len + 6 + o; i++) bend[i] = 3e5;
-    let x = base;
-    for (let pass = 0; pass < 40; pass++) {
-      x = solveBend(base, bend);
-      let worst = 0;
-      for (let i = 1; i < n - 1; i++) {
-        const m = (x[i + 1] - x[i - 1]) / 2, k = Math.abs(x[i + 1] - 2 * x[i] + x[i - 1]) / Math.pow(1 + m * m, 1.5) * minR;
-        if (k > 1) { bend[i] *= 1 + (k - 1) * 3; worst = Math.max(worst, k); }
-      }
-      if (worst < 1.03) break;
-    }
-    this.line = x;
+    this.line = easeLine(base, bend, minR, 1.03);
   }
   cx(z) {
     const x = this.line, f = clamp(z + 30, 1, x.length - 3), i = Math.floor(f), t = f - i;
@@ -140,7 +162,7 @@ export class Track {
 
   zoneSum(type, z, fade = 7) {
     let s = 0;
-    for (const q of this.zones) if (q.type === type && z > q.z - fade && z < q.z + q.len + fade) s += (q.amount ?? 1) * plateau(q.z, q.z + q.len, fade, z);
+    for (const q of this.zonesNear(z)) if (q.type === type && z > q.z - fade && z < q.z + q.len + fade) s += (q.amount ?? 1) * plateau(q.z, q.z + q.len, fade, z);
     return s;
   }
 
@@ -148,15 +170,15 @@ export class Track {
 
   /** Distance from the centre to the drop-side edge, before jagged detail. */
   halfDrop(z) {
-    const w = this.halfBase + 0.22 * noise1(z * 0.07, this.seed + 3) + this.zoneSum('wide-drop', z) - this.zoneSum('narrow', z);
+    const w = this.halfAt(z) + 0.22 * noise1(z * 0.07, this.seed + 3) + this.zoneSum('wide-drop', z) - this.zoneSum('narrow', z);
     return lerp(this.fit(w, z), 6.2, this.inYard(z));
   }
   fit(w, z) {
-    for (const f of this.fits) if (Math.abs(z - f.z) < f.len + 9) w = lerp(w, Math.max(w, f.need - this.halfWall(z)), plateau(f.z - f.len, f.z + f.len, 9, z));
+    for (const f of this.fitsNear(z)) if (Math.abs(z - f.z) < f.len + 9) w = lerp(w, Math.max(w, f.need - this.halfWall(z)), plateau(f.z - f.len, f.z + f.len, 9, z));
     return w;
   }
   halfWall(z) {
-    const w = this.halfBase + 0.2 * noise1(z * 0.09, this.seed + 5) + this.zoneSum('wide-wall', z);
+    const w = this.halfAt(z) + 0.2 * noise1(z * 0.09, this.seed + 5) + this.zoneSum('wide-wall', z);
     return lerp(w, 13.5, this.inYard(z)) + 1.2 * (1 - smooth(4, 18, z));
   }
   /** Broken outline of the drop-side edge. */
@@ -166,12 +188,12 @@ export class Track {
   }
   /** Where a loose slab lies the solid ground stops short, so the slab spans air. */
   slabCut(z) {
-    for (const q of this.zones) if (q.type === 'slabs' && z > q.z && z < q.z + q.len) return 1.25 * plateau(q.z + 0.4, q.z + q.len - 0.4, 0.4, z);
+    for (const q of this.zonesNear(z)) if (q.type === 'slabs' && z > q.z && z < q.z + q.len) return 1.25 * plateau(q.z + 0.4, q.z + q.len - 0.4, 0.4, z);
     return 0;
   }
   gap(z) { // depth of a gully that a bridge crosses
     let g = 0;
-    for (const q of this.zones) if (q.type === 'bridge') g = Math.max(g, plateau(q.z + 0.8, q.z + q.len - 0.8, 0.9, z));
+    for (const q of this.zonesNear(z)) if (q.type === 'bridge') g = Math.max(g, plateau(q.z + 0.8, q.z + q.len - 0.8, 0.9, z));
     return g;
   }
   bank(z) { // + means the road tips outwards, towards the drop
@@ -193,7 +215,7 @@ export class Track {
     const yard = this.inYard(z);
     const calm = 1 - 0.8 * yard;
     const bridge = this.zoneSum('bridge', z, 5);
-    const rough = this.rough * calm * (1 - 0.8 * Math.min(1, bridge)) * smooth(3, 18, z);
+    const rough = this.roughAt(z) * calm * (1 - 0.8 * Math.min(1, bridge)) * smooth(3, 18, z);
     let y = this.hAt(u, z) + this.bank(z) * u;
     const rut = Math.exp(-(((Math.abs(u) - 0.98) / 0.3) ** 2));
     y += rough * (-0.055 * rut + 0.05 * noise2(u * 0.5, z * 0.32, this.seed + 21) + 0.032 * noise2(u * 1.3, z * 0.95, this.seed + 22));
@@ -208,7 +230,7 @@ export class Track {
       y += slide * t * (1.15 + 0.3 * noise2(u * 0.8, z * 0.45, this.seed + 25)) + slide * 0.07 * noise2(u * 1.7, z * 1.4, this.seed + 26);
     }
     if (bridge < 0.05 && yard < 0.05) {
-      for (const p of this.potholes) {
+      for (const p of this.potholesNear(z)) {
         if (p.z > z + 1.6) break;
         const dz = z - p.z;
         if (dz > 1.6) continue;
@@ -277,54 +299,45 @@ export class Track {
   }
 
   /**
-   * Builds the ground as separate sheets. `road` carries the fine detail; the cliffs are coarser.
-   * Each sheet: { pos: Float32Array, idx: Uint32Array, cols, rows, u: Float32Array }.
+   * One sheet of ground from z0 to z1: { pos: Float32Array, idx: Uint32Array, cols, rows, u: Float32Array, dz, z0 }.
+   * `road` carries the fine detail, two rows to a step; the cliffs, `drop` and `wall`, are coarser.
+   * Columns run from drop to mountain; the winding depends on which side the mountain is.
    */
-  build(range, step = 1) {
-    if (!range && this.sheets) return this.sheets;
-    const [z0, z1] = range || [-14, this.length + 14];
-    const p = {};
-    const sheet = (cols, dz, fn, flip) => {
-      const rows = Math.round((z1 - z0) / dz) + 1;
-      const pos = new Float32Array(cols * rows * 3), u = new Float32Array(cols * rows);
-      const idx = new Uint32Array((cols - 1) * (rows - 1) * 6);
-      let q = 0;
-      for (let r = 0; r < rows; r++) {
-        const z = z0 + r * dz;
-        for (let c = 0; c < cols; c++) {
-          const n = r * cols + c;
-          u[n] = fn(c, z, p);
-          pos[n * 3] = p.x;
-          pos[n * 3 + 1] = p.y;
-          pos[n * 3 + 2] = p.z;
-          if (r < rows - 1 && c < cols - 1) {
-            const a = n, b = n + 1, d = n + cols, e = n + cols + 1;
-            if (flip) { idx[q++] = a; idx[q++] = d; idx[q++] = b; idx[q++] = b; idx[q++] = d; idx[q++] = e; }
-            else { idx[q++] = a; idx[q++] = b; idx[q++] = d; idx[q++] = b; idx[q++] = e; idx[q++] = d; }
-          }
+  sheet(name, z0, z1, step = 1) {
+    const flip = this.side > 0, p = {}, nD = DROP.length, road = name === 'road';
+    const cols = road ? ROAD_COLS : name === 'drop' ? nD : WALL.length, dz = road ? 0.5 * step : step;
+    const point = road ? (c, z) => {
+      const a = -this.edge(z), b = this.halfWall(z), u = lerp(a, b, c / (ROAD_COLS - 1));
+      this.roadPoint(u, z, p);
+      return u;
+    } : name === 'drop' ? (c, z) => { const i = nD - 1 - c; this.dropPoint(i, z, p); return -DROP[i][1]; } : (c, z) => { this.wallPoint(c, z, p); return WALL[c][1]; };
+    const rows = Math.round((z1 - z0) / dz) + 1;
+    const pos = new Float32Array(cols * rows * 3), u = new Float32Array(cols * rows);
+    const idx = new Uint32Array((cols - 1) * (rows - 1) * 6);
+    let q = 0;
+    for (let r = 0; r < rows; r++) {
+      const z = z0 + r * dz;
+      for (let c = 0; c < cols; c++) {
+        const n = r * cols + c;
+        u[n] = point(c, z);
+        pos[n * 3] = p.x;
+        pos[n * 3 + 1] = p.y;
+        pos[n * 3 + 2] = p.z;
+        if (r < rows - 1 && c < cols - 1) {
+          const a = n, b = n + 1, d = n + cols, e = n + cols + 1;
+          if (flip) { idx[q++] = a; idx[q++] = d; idx[q++] = b; idx[q++] = b; idx[q++] = d; idx[q++] = e; }
+          else { idx[q++] = a; idx[q++] = b; idx[q++] = d; idx[q++] = b; idx[q++] = e; idx[q++] = d; }
         }
       }
-      return { pos, idx, cols, rows, u, dz, z0 };
-    };
-    // columns run from drop to mountain; the winding depends on which side the mountain is
-    const f = this.side > 0;
-    const road = sheet(ROAD_COLS, 0.5 * step, (c, z, o) => {
-      const a = -this.edge(z), b = this.halfWall(z);
-      const u = lerp(a, b, c / (ROAD_COLS - 1));
-      this.roadPoint(u, z, o);
-      return u;
-    }, f);
-    const nD = DROP.length, nW = WALL.length;
-    const drop = sheet(nD, step, (c, z, o) => {
-      const i = nD - 1 - c;
-      this.dropPoint(i, z, o);
-      return -DROP[i][1];
-    }, f);
-    const wall = sheet(nW, step, (c, z, o) => {
-      this.wallPoint(c, z, o);
-      return WALL[c][1];
-    }, f);
-    const out = { road, drop, wall };
+    }
+    return { pos, idx, cols, rows, u, dz, z0 };
+  }
+
+  /** The whole ground, or a range of it, as separate sheets. */
+  build(range, step = 1) {
+    if (!range && this.sheets) return this.sheets;
+    const [z0, z1] = range || [-14, this.length + 14], out = {};
+    for (const name of ['road', 'drop', 'wall']) out[name] = this.sheet(name, z0, z1, step);
     if (!range) this.sheets = out;
     return out;
   }
