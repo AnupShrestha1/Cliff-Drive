@@ -43,7 +43,12 @@ export function planLeg(n, rand, { theme, last, gradeOver, bendOver, bridgeFits 
     ice: (a, b) => slippery('ice', a, b),
     goats(a, b) { leg.hazards.push({ type: 'goats', z: spot(a, b, 9) + 3, count: whole(3, 5) }); return true; },
     rockfall(a, b) { leg.hazards.push({ type: 'rockfall', z: spot(a, b, 12) + 6, count: whole(5, 7 + Math.round(3 * h)) }); return true; },
-    parked(a, b) { leg.hazards.push({ type: 'parked', ...vehicle(), z: spot(Math.max(a, z0 + 14), Math.min(b, z0 + 86), 16, bendOver) + 8 }); return true; }, // a squeeze is never also a hairpin
+    parked(a, b) { // a squeeze is never also a hairpin, nor just behind one
+      const z = spot(Math.max(a, z0 + 14), Math.min(b, z0 + 86), 16, (p, q) => bendOver(p - 6, q + 2), 1 / 30);
+      if (z === null) return false;
+      leg.hazards.push({ type: 'parked', ...vehicle(), z: z + 8 });
+      return true;
+    },
     oncoming() { const bay = spot(z0 + 10, z0 + 44, 20, bendOver) + 10; leg.zones.push({ type: 'wide-wall', z: bay - 10, len: 20, amount: 2.7 }); leg.hazards.push({ type: 'oncoming', ...vehicle(), bay, from: bay + 38 }); return true; },
     bridge() {
       for (let i = 0; i < 6; i++) { const q = { type: 'bridge', z: Math.round(span(z0 + 40, z0 + 74)), len: whole(12, 17), weak: lerp(0.25, 0.5, h) }; if (bridgeFits(q)) return leg.zones.push(q), true; }
