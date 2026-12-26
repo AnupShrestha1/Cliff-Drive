@@ -9,6 +9,7 @@ import { LevelView } from '../view/levelview.js';
 import { Sim, DT } from '../sim/world.js';
 import { Bot } from '../sim/bot.js';
 import { LEVELS } from '../levels.js';
+import { endlessLevel } from '../sim/endless.js';
 
 const canvas = document.getElementById('c');
 await Promise.all([RAPIER.init(), loadAssets(), document.fonts.load('700 40px "Baloo 2"', 'अ'), document.fonts.load('700 40px "Barlow Condensed"')]);
@@ -20,12 +21,14 @@ const lab = (window.lab = {
   /** go to road i at z, letting the robot drive for `secs` */
   go(i, z = 4, secs = 1, opts = {}) {
     if (sim) sim.dispose();
-    sim = new Sim(RAPIER, { level: LEVELS[i], startZ: z, truck: opts.truck, trailer: opts.trailer, upgrades: opts.up });
+    sim = new Sim(RAPIER, { level: LEVELS[i] || endlessLevel(-i), startZ: z, truck: opts.truck, trailer: opts.trailer, upgrades: opts.up });
     bot = new Bot(sim, {});
     if (key !== i || opts.fresh) { if (view) view.dispose(); view = new LevelView(stage, sim, opts); key = i; } else view.attach(sim, opts);
     lab.run(secs, opts.input);
     return lab;
   },
+  /** the same on the endless road with that number */
+  endless(seed, z = 4, secs = 1, opts = {}) { return lab.go(-seed, z, secs, { ...opts, fresh: true }); },
   run(secs, input) {
     for (let t = 0; t < secs; t += DT) {
       const inp = input ? { throttle: 0, brake: 0, steer: 0, hand: false, tip: 0, horn: false, ...input } : bot.input();

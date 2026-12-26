@@ -66,8 +66,8 @@ export class Props {
     if (this.cargo) this.stones = this.stoneRef = []; else this.buildStones();
     this.buildTraffic();
     this.buildGoats();
-    this.buildRoadside();
-    this.buildYard();
+    this.milestones = [];
+    if (!sim.level.endless) { this.buildRoadside(); this.buildYard(); }
     this.loose = [];
     this.root.traverse((o) => { if (o.isMesh && !o.userData.noShadow) { o.castShadow = true; o.receiveShadow = true; } });
   }

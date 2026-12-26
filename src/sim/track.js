@@ -299,23 +299,27 @@ export class Track {
   }
 
   /**
-   * One sheet of ground from z0 to z1: { pos: Float32Array, idx: Uint32Array, cols, rows, u: Float32Array, dz, z0 }.
+   * One sheet of ground from z0 to z1, `rows` of `cols` points, dz apart: { pos: Float32Array, idx: Uint32Array, cols, rows, u: Float32Array, dz, z0 }.
    * `road` carries the fine detail, two rows to a step; the cliffs, `drop` and `wall`, are coarser.
    * Columns run from drop to mountain; the winding depends on which side the mountain is.
    */
-  sheet(name, z0, z1, step = 1) {
-    const flip = this.side > 0, p = {}, nD = DROP.length, road = name === 'road';
-    const cols = road ? ROAD_COLS : name === 'drop' ? nD : WALL.length, dz = road ? 0.5 * step : step;
+  sheet(name, z0, z1, step = 1) { const q = this.begin(name, z0, z1, step); this.fill(q); return q; }
+  /** The same with nothing in it yet, for whoever would rather have it a few rows at a time. */
+  begin(name, z0, z1, step = 1) {
+    const cols = name === 'road' ? ROAD_COLS : name === 'drop' ? DROP.length : WALL.length, dz = name === 'road' ? 0.5 * step : step, rows = Math.round((z1 - z0) / dz) + 1;
+    return { pos: new Float32Array(cols * rows * 3), idx: new Uint32Array((cols - 1) * (rows - 1) * 6), cols, rows, u: new Float32Array(cols * rows), dz, z0, name, filled: 0 };
+  }
+  /** Works out the next `count` rows of a sheet, and says whether that was the last of them. */
+  fill(sheet, count = Infinity) {
+    const { name, pos, idx, u, cols, rows, dz, z0 } = sheet, flip = this.side > 0, p = {}, nD = DROP.length, road = name === 'road';
     const point = road ? (c, z) => {
       const a = -this.edge(z), b = this.halfWall(z), u = lerp(a, b, c / (ROAD_COLS - 1));
       this.roadPoint(u, z, p);
       return u;
     } : name === 'drop' ? (c, z) => { const i = nD - 1 - c; this.dropPoint(i, z, p); return -DROP[i][1]; } : (c, z) => { this.wallPoint(c, z, p); return WALL[c][1]; };
-    const rows = Math.round((z1 - z0) / dz) + 1;
-    const pos = new Float32Array(cols * rows * 3), u = new Float32Array(cols * rows);
-    const idx = new Uint32Array((cols - 1) * (rows - 1) * 6);
-    let q = 0;
-    for (let r = 0; r < rows; r++) {
+    const end = Math.min(rows, sheet.filled + count);
+    let q = sheet.filled * (cols - 1) * 6;
+    for (let r = sheet.filled; r < end; r++) {
       const z = z0 + r * dz;
       for (let c = 0; c < cols; c++) {
         const n = r * cols + c;
@@ -330,7 +334,8 @@ export class Track {
         }
       }
     }
-    return { pos, idx, cols, rows, u, dz, z0 };
+    sheet.filled = end;
+    return end === rows;
   }
 
   /** The whole ground, or a range of it, as separate sheets. */

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { THEMES, NIGHT } from './themes.js';
 import { buildTerrain } from './terrain.js';
+import { EndlessTerrain } from './endlessterrain.js';
 import { Props, buildStream } from './props.js';
 import { TruckView } from './truckview.js';
 import { TrailerView } from './trailerview.js';
@@ -17,6 +18,7 @@ export function themeOf(level) {
   t.wetness = level.rain ? 0.55 : 0;
   if (level.night) Object.assign(t, NIGHT, { night: true });
   if (level.rain) t.cloud = 1.1;
+  if (level.endless) t.density = Math.max(t.density, 0.0035); // haze hides where the road has not been made yet, 600 m on
   t.sunDir = [-(level.track.side || 1) * Math.abs(t.sunDir[0]), t.sunDir[1], t.sunDir[2]]; // light always falls on the ledge
   return t;
 }
@@ -29,7 +31,8 @@ export class LevelView {
     this.low = stage.quality === 0;
     stage.setTheme(this.theme);
     this.static = new THREE.Group();
-    this.terrain = buildTerrain(sim.track, this.theme, { low: stage.quality < 2 });
+    const how = { low: stage.quality < 2, z: sim.truck.pos.z };
+    this.terrain = sim.level.endless ? new EndlessTerrain(sim.track, this.theme, how) : buildTerrain(sim.track, this.theme, how);
     this.static.add(this.terrain.root);
     this.streams = sim.track.zones.filter((z) => z.type === 'stream').map((z) => { const m = buildStream(sim.track, z, this.theme); this.static.add(m); return { m, z }; });
     stage.scene.add(this.static);
@@ -153,6 +156,7 @@ export class LevelView {
       for (const q of [...this.props.slabs, ...this.props.milestones]) q.m.visible = q.m.position.distanceTo(eye) < 130;
       for (const q of this.props.traffic) if (q.o.trigger !== undefined) q.g.visible = q.g.position.distanceTo(eye) < 260;
     }
+    this.terrain.update?.(sim.truck.pos.z);
     this.terrain.tick(this.time, stage.camera.position);
     for (const s of this.streams) s.m.material.uniforms.t.value = this.time;
     if (dt > 0) this.emit(dt);

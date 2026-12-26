@@ -194,7 +194,7 @@ export class Sim {
     for (const n of legs.sort((a, b) => near(a * LEG) - near(b * LEG))) todo.push(() => this.addLeg(n));
     for (let s = Math.floor((z0 - BEHIND) / PIECE); s * PIECE < z1 + AHEAD; s++) want.push(s);
     for (const s of want.sort((a, b) => near(a * PIECE) - near(b * PIECE))) for (const name of SHEETS) if (!this.pieces.get(s)?.[name]) {
-      if (!track.sections.has(name + s)) todo.push(() => { track.extend((s + 1) * PIECE + 5); track.section(name, s); });
+      if (!track.has(name, s)) todo.push(() => { track.extend((s + 1) * PIECE + 5); track.section(name, s); });
       todo.push(() => this.addPiece(name, s));
     }
     // a little slack before anything goes, or rocking to and fro would build and clear the same piece again and again

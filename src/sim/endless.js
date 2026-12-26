@@ -90,15 +90,17 @@ export class EndlessTrack extends Track {
   /**
    * 25 m of one sheet of ground, worked out once for both the physics and the picture. The picture wants a metre more at each end (or the light
    * would show where two pieces meet); `inner` is the part without it, looking into the same numbers.
+   * Asked for a `few` rows it does only that many now, and returns nothing until all of them are there.
    */
-  section(name, s) {
+  section(name, s, few) {
     const key = name + s, have = this.sections.get(key);
-    if (have) return have;
-    const z0 = s * PIECE, q = this.sheet(name, z0 - 1, z0 + PIECE + 1), pad = Math.round(1 / q.dz), rows = q.rows - pad * 2, w = q.cols;
+    if (have) return this.fill(have, few) ? have : null;
+    const z0 = s * PIECE, q = this.begin(name, z0 - 1, z0 + PIECE + 1), pad = Math.round(1 / q.dz), rows = q.rows - pad * 2, w = q.cols;
     q.inner = { pos: q.pos.subarray(pad * w * 3, (pad + rows) * w * 3), u: q.u.subarray(pad * w, (pad + rows) * w), idx: q.idx.subarray(0, (rows - 1) * (w - 1) * 6), cols: w, rows, dz: q.dz, z0 };
     this.sections.set(key, q);
-    return q;
+    return this.fill(q, few) ? q : null;
   }
+  has(name, s) { const q = this.sections.get(name + s); return !!q && q.filled === q.rows; }
   /** Lets go of the pieces that lie outside z0 to z1. */
   forget(z0, z1) { for (const [k, q] of this.sections) if (q.inner.z0 + PIECE < z0 || q.inner.z0 > z1) this.sections.delete(k); }
 

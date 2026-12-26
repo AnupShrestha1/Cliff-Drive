@@ -53,23 +53,31 @@ export function groundMaterial(theme, low) {
   return m;
 }
 
-function sheetGeometry(track, s, name, theme) {
+/** Runs a piece of work that was written to be done in slices from start to end at once. */
+export function rush(work) { let r; do r = work.next(); while (!r.done); return r.value; }
+
+/** A sheet of ground as something to draw. `pad`: that many rows at each end are only there to get the light right, and are not drawn. */
+export const sheetGeometry = (...a) => rush(sheetWork(...a));
+export function* sheetWork(track, s, name, theme, pad = 0) {
   const g = new THREE.BufferGeometry();
   let P = s.pos;
-  if (name === 'road' && s.dz === 0.5) { // the cliffs have half as many rows: where the road plunges into a gully, line the rows in between up with them or daylight shows through
+  if (name === 'road') { // the cliffs have half as many rows: where the road plunges into a gully, line the rows in between up with them or daylight shows through
     P = s.pos.slice();
     const w = s.cols * 3;
     for (let r = 1; r < s.rows - 1; r += 2) {
       const z = s.z0 + r * s.dz;
-      if (Math.abs(track.gap(z - 0.5) - track.gap(z + 0.5)) < 0.01) continue;
+      if (Math.abs(track.gap(z - s.dz) - track.gap(z + s.dz)) < 0.01) continue;
       for (let k = 0; k < w; k++) P[r * w + k] = (s.pos[(r - 1) * w + k] + s.pos[(r + 1) * w + k]) / 2;
     }
   }
   g.setAttribute('position', new THREE.BufferAttribute(P, 3));
   g.setIndex(new THREE.BufferAttribute(s.idx, 1));
   g.computeVertexNormals();
+  const quads = (s.cols - 1) * 6;
+  if (pad) g.setIndex(new THREE.BufferAttribute(s.idx.slice(pad * quads, (s.rows - 1 - pad) * quads), 1));
   const n = s.pos.length / 3, w = new Float32Array(n * 4), nor = g.attributes.normal.array, seed = track.seed;
   for (let i = 0; i < n; i++) {
+    if (i % 200 === 199) yield;
     const x = s.pos[i * 3], y = s.pos[i * 3 + 1], z = s.pos[i * 3 + 2], ny = nor[i * 3 + 1], u = s.u[i];
     let shade = 1, dirt = 0, grass = 0, wet = 0;
     const patch = fbm2(x * 0.11 + z * 0.13, y * 0.1 + z * 0.05, seed + 70, 3);
@@ -143,138 +151,178 @@ export function buildTerrain(track, theme, { low = false } = {}) {
   add(track.build([-194, -14], 3), 999);
   add(track.build([L + 14, L + 194], 3), 999);
 
-  // ---- the far side of the valley
-  const r = rng(track.seed + 5), side = -track.side;
-  const yMid = track.hy(L / 2), waterY = yMid + theme.waterY;
-  const nx = 44, nz = 72, x0 = 95, zA = -700, zB = L + 700;
-  const pos = new Float32Array(nx * nz * 3), idx = [], mixw = new Float32Array(nx * nz * 4), kind = theme.far;
-  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-    const n = j * nx + i, t = i / (nx - 1), out = x0 + Math.pow(t, 1.55) * 1500, z = lerp(zA, zB, j / (nz - 1));
-    const rg = ridged3(out * 0.0034, 0.3, z * 0.0034, track.seed + 90, 5), f = fbm2(out * 0.011, z * 0.011, track.seed + 91, 4);
-    let y;
-    if (kind === 'coast') { const isle = fbm2(out * 0.0021 + 3, z * 0.0021, track.seed + 92, 3); y = waterY - 16 + smooth(0.12, 0.62, isle) * (90 + rg * 70) * smooth(380, 900, out) + f * 7 * smooth(0.1, 0.3, isle); }
-    else {
-      const bank = smooth(kind === 'hills' ? 150 : 120, kind === 'hills' ? 760 : 520, out);
-      y = waterY - 3 + smooth(118, 160, out) * 6 + bank * (kind === 'hills' ? 40 + rg * 210 : 30 + rg * 430) + f * (6 + 26 * bank);
-    }
-    pos[n * 3] = side * out + track.cx(clamp(z, 0, L)) * 0.4; pos[n * 3 + 1] = y; pos[n * 3 + 2] = z;
-    const high = smooth(90, 230, y - waterY);
-    mixw[n * 4] = 0.95; mixw[n * 4 + 1] = 0.1; mixw[n * 4 + 2] = clamp(theme.snow ? high * 1.2 + f * 0.4 : theme.green * 0.9 + f * 0.8 - high * 0.35 + 0.12, 0, 1); mixw[n * 4 + 3] = 0;
-    if (i < nx - 1 && j < nz - 1) { const a = n, b = n + 1, c = n + nx, d = c + 1; if (side > 0) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c); }
-  }
-  const fg = new THREE.BufferGeometry();
-  fg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  fg.setAttribute('mixw', new THREE.BufferAttribute(mixw, 4));
-  fg.setIndex(idx);
-  fg.computeVertexNormals();
-  root.add(new THREE.Mesh(fg, mat));
+  const waterY = track.hy(L / 2) + theme.waterY;
+  root.add(new THREE.Mesh(rush(valleyWork(track, theme, { nx: 44, nz: 72, zA: -700, zB: L + 700, waterY, bend: (z) => track.cx(clamp(z, 0, L)) })), mat));
 
-  // ---- sea or river
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(kind === 'coast' ? 3600 : 420, 3600, 1, 1).rotateX(-Math.PI / 2), waterMaterial(theme));
-  water.position.set(side * (kind === 'coast' ? 1700 : 235), waterY, L / 2);
+  const water = waterMesh(track, theme, waterY);
+  water.position.z = L / 2;
   root.add(water);
 
-  // ---- plants, placed where the ground is not too steep
-  const lists = Object.fromEntries(Object.keys(CELLS).map((k) => [k, []]));
-  const put = (type, x, y, z, s) => lists[type].push([x, y, z, s, r() * 6.28, 0.78 + r() * 0.42]);
-  const P = theme.plants, p = {};
-  const thick = low ? 0.55 : 1;
-  for (let k = 0; k < L * 11 * thick; k++) { // verges
-    const z = -30 + r() * (L + 60), wallSide = r() < 0.45, e = Math.pow(r(), 1.6) * 0.8;
-    if (track.gap(z) > 0.05 || track.inYard(z) > 0.2 || track.slabCut(z) > 0.1 || track.zoneSum('stream', z, 3) > 0.2) continue;
-    if (noise2(z * 0.16, wallSide ? 3 : 9, track.seed + 80) < -0.12) continue;
-    const u = wallSide ? track.halfWall(z) - e * 0.5 + 0.15 : -(track.edge(z) - e * 0.6);
-    track.roadPoint(u, z, p);
-    if (r() < P.tuft) put('tuft', p.x, p.y, z, 0.45 + r() * 0.75);
-    if (r() < 0.035 * P.flower + 0.02 * P.dry && !(track.zoneSum('narrow', z) > 0)) put(r() < 0.6 ? 'dry' : 'flower', p.x + (wallSide ? track.side * 0.4 : 0), p.y, z, 0.35 + r() * 0.3);
-  }
-  const scatter = (sheet, count, pick, maxOut) => {
-    const { pos: q, idx: ix } = sheet, tris = ix.length / 3;
-    for (let k = 0; k < count; k++) {
-      const t = Math.floor(r() * tris) * 3, a = ix[t] * 3, b = ix[t + 1] * 3, c = ix[t + 2] * 3;
-      let f = r(), g = r(); if (f + g > 1) { f = 1 - f; g = 1 - g; }
-      const at = (o) => q[a + o] + (q[b + o] - q[a + o]) * f + (q[c + o] - q[a + o]) * g;
-      const e1 = [q[b] - q[a], q[b + 1] - q[a + 1], q[b + 2] - q[a + 2]], e2 = [q[c] - q[a], q[c + 1] - q[a + 1], q[c + 2] - q[a + 2]];
-      const nx1 = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz1 = e1[0] * e2[1] - e1[1] * e2[0];
-      pick(at(0), at(1), at(2), Math.abs(ny) / (Math.hypot(nx1, ny, nz1) || 1), Math.abs(sheet.u[ix[t]]));
+  const flora = new Flora(theme, low);
+  for (const m of rush(flora.grow(track, [main], { z0: -30, span: L + 60, len: L }, rng(track.seed + 5), waterY, 80))) root.add(m);
+  return { root, mat, water, waterY, tick: (t, eye) => { flora.uTime.value = t; water.material.uniforms.uTime.value = t; if (eye) hideFar(flora.small, eye); } };
+}
+
+/** The far side of the valley, nx points out by nz along, from zA to zB; with `pad`, a row more at each end that only the light needs. */
+export function* valleyWork(track, theme, { nx, nz, zA, zB, waterY, bend, pad = 0 }) {
+  const side = -track.side, x0 = 95, kind = theme.far, rows = nz + pad * 2;
+  const pos = new Float32Array(nx * rows * 3), idx = [], mixw = new Float32Array(nx * rows * 4);
+  for (let j = 0; j < rows; j++) {
+    if (pad) yield;
+    for (let i = 0; i < nx; i++) {
+      const n = j * nx + i, t = i / 43, out = x0 + Math.pow(t, 1.55) * 1500, z = lerp(zA, zB, (j - pad) / (nz - 1));
+      const rg = ridged3(out * 0.0034, 0.3, z * 0.0034, track.seed + 90, 5), f = fbm2(out * 0.011, z * 0.011, track.seed + 91, 4);
+      let y;
+      if (kind === 'coast') { const isle = fbm2(out * 0.0021 + 3, z * 0.0021, track.seed + 92, 3); y = waterY - 16 + smooth(0.12, 0.62, isle) * (90 + rg * 70) * smooth(380, 900, out) + f * 7 * smooth(0.1, 0.3, isle); }
+      else {
+        const bank = smooth(kind === 'hills' ? 150 : 120, kind === 'hills' ? 760 : 520, out);
+        y = waterY - 3 + smooth(118, 160, out) * 6 + bank * (kind === 'hills' ? 40 + rg * 210 : 30 + rg * 430) + f * (6 + 26 * bank);
+      }
+      pos[n * 3] = side * out + bend(z) * 0.4; pos[n * 3 + 1] = y; pos[n * 3 + 2] = z;
+      const high = smooth(90, 230, y - waterY);
+      mixw[n * 4] = 0.95; mixw[n * 4 + 1] = 0.1; mixw[n * 4 + 2] = clamp(theme.snow ? high * 1.2 + f * 0.4 : theme.green * 0.9 + f * 0.8 - high * 0.35 + 0.12, 0, 1); mixw[n * 4 + 3] = 0;
+      if (i < nx - 1 && j < rows - 1) { const a = n, b = n + 1, c = n + nx, d = c + 1; if (side > 0) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c); }
     }
-  };
-  const total = (L / 100) * 900 * thick;
-  const clump = (x, y, z) => smooth(-0.12, 0.34, fbm2(z * 0.055 + 7, y * 0.075 + x * 0.02, track.seed + 95, 3));
-  scatter(main.drop, total * 1.9, (x, y, z, up, d) => {
-    if (d < 0.9 || y < waterY + 1.5 || r() > clump(x, y, z)) return;
-    const q = r() * (0.35 + up * 1.5);
-    if (up < 0.16) return;
-    const big = smooth(4, 40, d);
-    if (d > 9 && q > 0.42 && r() < P.tree * (0.25 + big)) put('tree', x, y, z, 0.6 + r() * 0.75);
-    else if (d > 7 && q > 0.3 && r() < P.pine * (0.2 + big)) put('pine', x, y, z, 0.7 + r() * 0.8);
-    else if (r() < P.shrub) put('shrub', x, y, z, 0.35 + r() * r() * (1.5 + big * 2));
-    else if (r() < P.dry) put('dry', x, y, z, 0.35 + r() * r() * (1.5 + big * 1.8));
-    else if (r() < P.tuft * 0.5) put('tuft', x, y, z, 0.7 + r() * 1.2);
-    else if (r() < P.bare) put('bare', x, y, z, 0.7 + r() * 0.6);
-  });
-  scatter(main.wall, total * 1.7, (x, y, z, up, d) => {
-    if (d < 1.2 || up < 0.17 || r() > clump(x, y, z)) return;
-    const lean = 0.35 + up;
-    if (d > 9 && r() < P.tree * lean * 0.8) put('tree', x, y, z, 0.55 + r() * 0.65);
-    else if (d > 9 && r() < P.pine * lean) put('pine', x, y, z, 0.7 + r() * 0.8);
-    else if (r() < P.shrub * lean) put('shrub', x, y, z, 0.3 + r() * r() * 1.4);
-    else if (r() < P.dry * lean) put('dry', x, y, z, 0.3 + r() * r() * 1.4);
-    else if (r() < P.tuft * lean * 0.7) put('tuft', x, y, z, 0.6 + r() * 1.1);
-    else if (r() < P.flower * lean) put('flower', x, y, z, 0.4 + r() * 0.7);
-  });
-  const leaf = new THREE.MeshLambertMaterial({ map: A.tex.foliage, alphaTest: 0.42, side: THREE.DoubleSide, color: theme.leaf || '#d8d2c0' });
-  const uTime = { value: 0 };
-  leaf.onBeforeCompile = (s) => {
-    s.uniforms.uTime = uTime;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('mixw', new THREE.BufferAttribute(mixw, 4));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  if (pad) g.setIndex(idx.slice(pad * (nx - 1) * 6, (rows - 1 - pad) * (nx - 1) * 6));
+  return g;
+}
+
+/** Sea or river. */
+export function waterMesh(track, theme, waterY) {
+  const coast = theme.far === 'coast', water = new THREE.Mesh(new THREE.PlaneGeometry(coast ? 3600 : 420, 3600, 1, 1).rotateX(-Math.PI / 2), waterMaterial(theme));
+  water.position.set(-track.side * (coast ? 1700 : 235), waterY, 0);
+  return water;
+}
+
+/** What grows on the cliffs, and the rubble along the ledge. One set of leaves and stones serves a whole road. */
+export class Flora {
+  /** `sprout`: plants further off along the road than the second number (metres from the camera) are not there, and by the first they are full grown. */
+  constructor(theme, low, sprout) {
+    this.theme = theme; this.low = low; this.thick = low ? 0.55 : 1;
+    this.uTime = { value: 0 };
+    this.small = []; // what a phone stops drawing further off, where it would be a pixel or two
+    this.shapes = {};
+    const leaf = (this.leaf = new THREE.MeshLambertMaterial({ map: A.tex.foliage, alphaTest: 0.42, side: THREE.DoubleSide, color: theme.leaf || '#d8d2c0' }));
+    leaf.onBeforeCompile = (s) => {
+      s.uniforms.uTime = this.uTime;
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
       #ifdef USE_INSTANCING
-      { vec3 o = instanceMatrix[3].xyz; float k = max(0., position.y) * .035; transformed.x += sin(uTime * 1.7 + o.x * .7 + o.z * .4) * k; transformed.z += cos(uTime * 1.3 + o.z * .6) * k * .6; }
+      { vec3 o = instanceMatrix[3].xyz; float k = max(0., position.y) * .035; transformed.x += sin(uTime * 1.7 + o.x * .7 + o.z * .4) * k; transformed.z += cos(uTime * 1.3 + o.z * .6) * k * .6;${sprout ? ` transformed *= 1. - smoothstep(${sprout[0].toFixed(1)}, ${sprout[1].toFixed(1)}, o.z - cameraPosition.z);` : ''} }
       #endif`)
-      .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>`);
-    // both faces of a leaf card are lit the same way
-    s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\n normal *= faceDirection;\n#endif');
-  };
-  const dummy = new THREE.Object3D(), small = []; // what a phone stops drawing further off, where it would be a pixel or two
-  const strew = (geo, mat, items, { cast, reach }) => {
-    for (const m of scatterMeshes(geo, mat, items, 80)) {
-      m.castShadow = cast;
-      m.receiveShadow = true;
-      if (PHONE && reach) { m.userData.reach = reach; small.push(m); }
-      root.add(m);
+        .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>`);
+      // both faces of a leaf card are lit the same way
+      s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\n normal *= faceDirection;\n#endif');
+    };
+    this.stone = rockGeometry(3, PHONE ? 0 : 1);
+    this.stoneMat = rubbleMaterial(theme);
+  }
+
+  dispose() { for (const g of [this.stone, ...Object.values(this.shapes)]) g.dispose(); }
+
+  /**
+   * Plants `len` metres' worth on the given sheets of ground, with verges and rubble along the road from z0 on for `span` metres.
+   * Returns meshes, cut into lengths of `cut` metres.
+   */
+  *grow(track, sheets, { z0, span, len }, r, waterY, cut) {
+    const { theme, low, thick } = this, out = [];
+    // ---- plants, placed where the ground is not too steep
+    const lists = Object.fromEntries(Object.keys(CELLS).map((k) => [k, []]));
+    const put = (type, x, y, z, s) => lists[type].push([x, y, z, s, r() * 6.28, 0.78 + r() * 0.42]);
+    const P = theme.plants, p = {};
+    for (let k = 0; k < len * 11 * thick; k++) { // verges
+      if (k % 80 === 79) yield;
+      const z = z0 + r() * span, wallSide = r() < 0.45, e = Math.pow(r(), 1.6) * 0.8;
+      if (track.gap(z) > 0.05 || track.inYard(z) > 0.2 || track.slabCut(z) > 0.1 || track.zoneSum('stream', z, 3) > 0.2) continue;
+      if (noise2(z * 0.16, wallSide ? 3 : 9, track.seed + 80) < -0.12) continue;
+      const u = wallSide ? track.halfWall(z) - e * 0.5 + 0.15 : -(track.edge(z) - e * 0.6);
+      track.roadPoint(u, z, p);
+      if (r() < P.tuft) put('tuft', p.x, p.y, z, 0.45 + r() * 0.75);
+      if (r() < 0.035 * P.flower + 0.02 * P.dry && !(track.zoneSum('narrow', z) > 0)) put(r() < 0.6 ? 'dry' : 'flower', p.x + (wallSide ? track.side * 0.4 : 0), p.y, z, 0.35 + r() * 0.3);
     }
-  };
-  for (const [type, list] of Object.entries(lists)) {
-    if (!list.length) continue;
-    const items = list.map(([x, y, z, s, a, c]) => {
-      dummy.position.set(x, y, z);
-      dummy.rotation.set((r() - 0.5) * 0.16, a, (r() - 0.5) * 0.16);
-      dummy.scale.set(s, s * (0.85 + r() * 0.3), s);
-      dummy.updateMatrix();
-      return { m: dummy.matrix.clone(), c: new THREE.Color().setRGB(c, c * (0.95 + r() * 0.1), c * 0.95) };
+    const scatter = function* (sheet, count, pick) {
+      const { pos: q, idx: ix } = sheet, tris = ix.length / 3;
+      for (let k = 0; k < count; k++) {
+        if (k % 160 === 159) yield;
+        const t = Math.floor(r() * tris) * 3, a = ix[t] * 3, b = ix[t + 1] * 3, c = ix[t + 2] * 3;
+        let f = r(), g = r(); if (f + g > 1) { f = 1 - f; g = 1 - g; }
+        const at = (o) => q[a + o] + (q[b + o] - q[a + o]) * f + (q[c + o] - q[a + o]) * g;
+        const e1 = [q[b] - q[a], q[b + 1] - q[a + 1], q[b + 2] - q[a + 2]], e2 = [q[c] - q[a], q[c + 1] - q[a + 1], q[c + 2] - q[a + 2]];
+        const nx1 = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz1 = e1[0] * e2[1] - e1[1] * e2[0];
+        pick(at(0), at(1), at(2), Math.abs(ny) / (Math.hypot(nx1, ny, nz1) || 1), Math.abs(sheet.u[ix[t]]));
+      }
+    };
+    const total = ((len / 100) * 900 * thick) / sheets.length;
+    const clump = (x, y, z) => smooth(-0.12, 0.34, fbm2(z * 0.055 + 7, y * 0.075 + x * 0.02, track.seed + 95, 3));
+    for (const { drop } of sheets) yield* scatter(drop, total * 1.9, (x, y, z, up, d) => {
+      if (d < 0.9 || y < waterY + 1.5 || r() > clump(x, y, z)) return;
+      const q = r() * (0.35 + up * 1.5);
+      if (up < 0.16) return;
+      const big = smooth(4, 40, d);
+      if (d > 9 && q > 0.42 && r() < P.tree * (0.25 + big)) put('tree', x, y, z, 0.6 + r() * 0.75);
+      else if (d > 7 && q > 0.3 && r() < P.pine * (0.2 + big)) put('pine', x, y, z, 0.7 + r() * 0.8);
+      else if (r() < P.shrub) put('shrub', x, y, z, 0.35 + r() * r() * (1.5 + big * 2));
+      else if (r() < P.dry) put('dry', x, y, z, 0.35 + r() * r() * (1.5 + big * 1.8));
+      else if (r() < P.tuft * 0.5) put('tuft', x, y, z, 0.7 + r() * 1.2);
+      else if (r() < P.bare) put('bare', x, y, z, 0.7 + r() * 0.6);
     });
-    const tall = type === 'tree' || type === 'pine' || type === 'bare';
-    strew(plantGeometry(CELLS[type], type === 'tuft' ? 2 : 3), leaf, items, { cast: PHONE ? tall : type !== 'tuft', reach: type === 'tuft' ? 70 : tall ? 0 : 150 });
-  }
+    for (const { wall } of sheets) yield* scatter(wall, total * 1.7, (x, y, z, up, d) => {
+      if (d < 1.2 || up < 0.17 || r() > clump(x, y, z)) return;
+      const lean = 0.35 + up;
+      if (d > 9 && r() < P.tree * lean * 0.8) put('tree', x, y, z, 0.55 + r() * 0.65);
+      else if (d > 9 && r() < P.pine * lean) put('pine', x, y, z, 0.7 + r() * 0.8);
+      else if (r() < P.shrub * lean) put('shrub', x, y, z, 0.3 + r() * r() * 1.4);
+      else if (r() < P.dry * lean) put('dry', x, y, z, 0.3 + r() * r() * 1.4);
+      else if (r() < P.tuft * lean * 0.7) put('tuft', x, y, z, 0.6 + r() * 1.1);
+      else if (r() < P.flower * lean) put('flower', x, y, z, 0.4 + r() * 0.7);
+    });
+    const dummy = new THREE.Object3D();
+    const strew = (geo, mat, items, { cast, reach }) => {
+      for (const m of scatterMeshes(geo, mat, items, cut)) {
+        m.castShadow = cast;
+        m.receiveShadow = true;
+        if (PHONE && reach) { m.userData.reach = reach; this.small.push(m); }
+        out.push(m);
+      }
+    };
+    for (const [type, list] of Object.entries(lists)) {
+      if (!list.length) continue;
+      yield;
+      const items = list.map(([x, y, z, s, a, c]) => {
+        dummy.position.set(x, y, z);
+        dummy.rotation.set((r() - 0.5) * 0.16, a, (r() - 0.5) * 0.16);
+        dummy.scale.set(s, s * (0.85 + r() * 0.3), s);
+        dummy.updateMatrix();
+        return { m: dummy.matrix.clone(), c: new THREE.Color().setRGB(c, c * (0.95 + r() * 0.1), c * 0.95) };
+      });
+      const tall = type === 'tree' || type === 'pine' || type === 'bare';
+      strew((this.shapes[type] ||= plantGeometry(CELLS[type], type === 'tuft' ? 2 : 3)), this.leaf, items, { cast: PHONE ? tall : type !== 'tuft', reach: type === 'tuft' ? 70 : tall ? 0 : 150 });
+    }
 
-  // ---- rubble along the ledge
-  const n = Math.floor(L * 2.6 * thick), rubble = [];
-  for (let i = 0; i < n; i++) {
-    const z = -10 + r() * (L + 20), wallSide = r() < 0.62;
-    const off = Math.abs(r() + r() - 1) * 0.7;
-    const u = wallSide ? track.halfWall(z) + 0.1 - off * 0.6 : -(track.edge(z) - 0.12 - off * 0.5);
-    track.roadPoint(u, z, p);
-    const s = 0.05 + Math.pow(r(), 3) * (wallSide ? 0.32 : 0.16);
-    dummy.position.set(p.x, p.y + s * 0.25 - (track.gap(z) > 0.05 ? 50 : 0), z);
-    dummy.rotation.set(r() * 6, r() * 6, r() * 6);
-    dummy.scale.set(s * (0.8 + r() * 0.6), s * (0.6 + r() * 0.5), s * (0.8 + r() * 0.6));
-    dummy.updateMatrix();
-    rubble.push({ m: dummy.matrix.clone() });
+    // ---- rubble along the ledge
+    const n = Math.floor(len * 2.6 * thick), rubble = [], from = z0 === -30 ? -10 : z0, over = z0 === -30 ? span - 40 : span;
+    for (let i = 0; i < n; i++) {
+      if (i % 80 === 0) yield;
+      const z = from + r() * over, wallSide = r() < 0.62;
+      const off = Math.abs(r() + r() - 1) * 0.7;
+      const u = wallSide ? track.halfWall(z) + 0.1 - off * 0.6 : -(track.edge(z) - 0.12 - off * 0.5);
+      track.roadPoint(u, z, p);
+      const s = 0.05 + Math.pow(r(), 3) * (wallSide ? 0.32 : 0.16);
+      dummy.position.set(p.x, p.y + s * 0.25 - (track.gap(z) > 0.05 ? 50 : 0), z);
+      dummy.rotation.set(r() * 6, r() * 6, r() * 6);
+      dummy.scale.set(s * (0.8 + r() * 0.6), s * (0.6 + r() * 0.5), s * (0.8 + r() * 0.6));
+      dummy.updateMatrix();
+      rubble.push({ m: dummy.matrix.clone() });
+    }
+    strew(this.stone, this.stoneMat, rubble, { cast: !low, reach: 60 });
+    return out;
   }
-  strew(rockGeometry(3, PHONE ? 0 : 1), rubbleMaterial(theme), rubble, { cast: !low, reach: 60 });
-
-  return { root, mat, water, waterY, tick: (t, eye) => { uTime.value = t; water.material.uniforms.uTime.value = t; if (eye) hideFar(small, eye); } };
 }
 
 /** A broken stone with flat faces and box-projected texture. */
