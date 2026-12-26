@@ -1,0 +1,8 @@
+node_modules
+dist
+*.log
+codex-log.txt
+.claude/settings.local.json
+codex-report.md
+*.blend1
+__pycache__
