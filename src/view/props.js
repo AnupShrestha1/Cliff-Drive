@@ -7,6 +7,7 @@ import { A } from './assets.js';
 import { Pose } from './pose.js';
 import { boxUV, rubbleMaterial } from './terrain.js';
 import { trafficTipper, repaint } from './truckview.js';
+import { CargoView } from './cargoview.js';
 import { woodTexture, boardTexture, milestoneTexture, SLOGANS } from './paint.js';
 
 let stoneGeo;
@@ -61,7 +62,8 @@ export class Props {
     this.boulderMat = rubbleMaterial(theme);
     this.buildSlabs();
     this.buildBridges();
-    this.buildStones();
+    this.cargo = sim.cargo.id === 'stones' ? null : new CargoView(sim, this.root);
+    if (this.cargo) this.stones = this.stoneRef = []; else this.buildStones();
     this.buildTraffic();
     this.buildGoats();
     this.buildRoadside();
@@ -167,23 +169,26 @@ export class Props {
   }
 
   buildGoats() {
+    this.goats = [];
+    this.sim.goats.forEach((g, i) => this.addGoat(g, i));
+  }
+  /** One of the goats on the road, or one that has just left the truck. */
+  addGoat(g, i) {
     const src = A.gltf.traffic?.scene.getObjectByName('Goat');
-    this.goats = this.sim.goats.map((g, i) => {
-      const m = new THREE.Group();
-      if (src) {
-        const c = src.clone(true);
-        c.position.set(0, 0, 0);
-        m.add(c);
-      } else {
-        const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.5, 4, 8).rotateX(Math.PI / 2).translate(0, 0.55, 0), new THREE.MeshStandardMaterial({ color: ['#7a5236', '#d9d0c0', '#40342c'][i % 3] }));
-        m.add(b);
-      }
-      m.scale.setScalar(0.9 + (i % 3) * 0.12);
-      this.root.add(m);
-      const n = {};
-      m.traverse((o) => { if (o.name) n[o.name] = o; });
-      return { g, m, n, y: g.dir };
-    });
+    const m = new THREE.Group();
+    if (src) {
+      const c = src.clone(true);
+      c.position.set(0, 0, 0);
+      m.add(c);
+    } else {
+      const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.5, 4, 8).rotateX(Math.PI / 2).translate(0, 0.55, 0), new THREE.MeshStandardMaterial({ color: ['#7a5236', '#d9d0c0', '#40342c'][i % 3] }));
+      m.add(b);
+    }
+    m.scale.setScalar(0.9 + (i % 3) * 0.12);
+    this.root.add(m);
+    const n = {};
+    m.traverse((o) => { if (o.name) n[o.name] = o; if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+    this.goats.push({ g, m, n, y: g.dir });
   }
 
   sign(tex, w, h, z, u, turn = 0, height = 2.1) {
@@ -267,7 +272,7 @@ export class Props {
       return g;
     };
     // a painted arch over the way in, and a board at the edge that says what to do
-    const arch = boardTexture([{ t: 'माल यहाँ गिराओ', k: 1.05 }, { t: 'REVERSE TO THE LOG AND TIP' }], { bg: '#1c6f62', fg: '#ffe7a8', border: '#ffc53a', w: 1024, h: 256, seed: 9 });
+    const arch = boardTexture([{ t: 'माल यहाँ गिराओ', k: 1.05 }, { t: sim.trailer ? 'PULL UP BY THE LOG AND TIP' : 'REVERSE TO THE LOG AND TIP' }], { bg: '#1c6f62', fg: '#ffe7a8', border: '#ffc53a', w: 1024, h: 256, seed: 9 });
     this.own.push(arch);
     for (const [z, flip] of [[chute.z0 - 1.4, Math.PI], [chute.z1 + 1.4, 0]]) {
       const { p } = roadPose(track, chute.u + 0.2, z);
@@ -282,7 +287,7 @@ export class Props {
     this.root.add(face);
     this.garland(L.clone().setY(L.y + 4.7), R.clone().setY(R.y + 4.7), 26);
     const f1 = roadPose(track, chute.u + 0.2, chute.z0 - 1.4).p, f2 = roadPose(track, chute.u + 0.2, chute.z1 + 1.4).p;
-    this.garland(f1.setY(f1.y + 2.7), f2.setY(f2.y + 2.7), 60, 1.1);
+    if (!sim.trailer) this.garland(f1.setY(f1.y + 2.7), f2.setY(f2.y + 2.7), 60, 1.1); // a trailer tips across this line
     put('Hut', 11, mid + 8, -track.side * Math.PI / 2);
     for (const [u, z] of [[8.6, mid - 14], [9.2, mid - 13.2], [8.5, mid - 12.6], [6, track.length - 3], [5.2, track.length - 2.7]]) put('Barrel', u, z, u);
     put('Excavator', track.halfWall(-7) - 1.9, -9.5, track.side * 0.12);
@@ -316,6 +321,7 @@ export class Props {
 
   /** Called after every physics step. */
   snap() {
+    this.cargo?.snap();
     for (const q of this.stoneRef) if (q.s.body) q.pose.push(q.s.body.translation(), q.s.body.rotation());
     for (const q of this.loose) if (q.s.body) q.pose.push(q.s.body.translation(), q.s.body.rotation());
     for (const q of this.slabs) if (q.s.state === 2) (q.pose ||= new Pose()).push(q.s.body.translation(), q.s.body.rotation());
@@ -324,6 +330,7 @@ export class Props {
   }
 
   update(a, dt, time) {
+    this.cargo?.update(a, dt, time);
     for (const q of this.stoneRef) {
       if (q.s.body && q.pose.set) { q.pose.read(a, _p, _q); q.m.setMatrixAt(q.j, _m.compose(_p, _q, _s.setScalar(q.s.r))); }
       else q.m.setMatrixAt(q.j, _m.makeScale(0, 0, 0));
@@ -358,7 +365,13 @@ export class Props {
 
   passed(z) { const m = this.milestones.find((q) => q.z === z); if (m) m.hop = 1; }
 
-  dispose() { this.own.forEach((t) => t.dispose()); this.root.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); }
+  /** Frees the posts, slabs, ropes and signs built for this trip, or every restart would leave them behind. The modelled things are shared, and stay. */
+  dispose() {
+    this.own.forEach((t) => t.dispose());
+    const keep = new Set(stoneGeo);
+    for (const g of Object.values(A.gltf)) g?.scene.traverse((o) => { if (o.isMesh) keep.add(o.geometry); });
+    this.root.traverse((o) => { if (o.isInstancedMesh) o.dispose(); if (o.isMesh && !keep.has(o.geometry)) o.geometry.dispose(); });
+  }
 }
 
 let crackTex;

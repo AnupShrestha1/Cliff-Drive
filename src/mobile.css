@@ -1,0 +1,55 @@
+/*
+ * Fingers and small screens. Loaded after style.css, which draws the game for a big window; this file only says what changes on a phone.
+ * Left thumb: the wheel. Right thumb: pedals and horn. Everything between them belongs to the road.
+ */
+:root { --pad: max(14px, env(safe-area-inset-left), env(safe-area-inset-right)); } /* the camera notch can be on either side */
+#tray, #turn-it[hidden] { display: none; }
+#turn-it { margin: 26px auto 0; font-size: 26px; }
+
+/* a picture that turns or slides every frame must not drag a shadow with it: the phone would work it out afresh each time */
+.touching #dash .wheel, .touching #dial, .touching #way .me, .touching .mirror { filter: none; }
+.touching #t-wheel { filter: none; will-change: transform; }
+
+@media (max-height: 470px) {
+  .touching { --wheel: clamp(140px, 42vmin, 176px); --row: calc(var(--top) + 60px); }
+  .touching .knob { width: 50px; height: 50px; } .touching .knob svg { width: 23px; height: 23px; }
+  .touching #hud .right { gap: 8px; }
+  .touching .plate { height: 46px; }
+
+  /* the switches: a tray under the progress line, opened by its own button */
+  .touching #tray { display: grid; }
+  .tray #tray { background-image: var(--rocker-on); color: var(--ink); }
+  .touching #panel { top: var(--row); z-index: 3; grid-template-columns: repeat(8, clamp(50px, 7.2vw, 58px)); gap: 4px; padding: 7px; border-radius: 12px; background: rgba(20, 24, 27, .8); opacity: 0; visibility: hidden; transform: translateY(-10px); transition: opacity .16s, transform .16s, visibility 0s .16s; }
+  .tray #panel { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+  .touching .sw { height: 58px; padding-top: 9px; filter: none; } .touching .sw .tag- { font-size: 12.5px; }
+
+  /* advice and news share one place, top middle, clear of both thumbs and of the truck */
+  .touching #hint, .incab.touching #hint, .touching:has(#t-tip:not([hidden])) #hint { top: var(--row); bottom: auto; max-width: min(430px, 100vw - 2 * var(--pad) - 210px); font-size: 17px; line-height: 1.15; padding: 9px 16px 10px; }
+  .touching #toast { padding-top: var(--row); } .touching #toast div { font-size: 27px; max-width: min(460px, 100vw - 2 * var(--pad) - 200px); }
+  .touching.tray #hint, .incab.touching.tray #hint, .touching.tray:has(#t-tip:not([hidden])) #hint { top: calc(var(--row) + 80px); } .touching.tray #toast { padding-top: calc(var(--row) + 80px); }
+
+  .touching #way { width: calc(100vw - 2 * var(--pad) - 494px); left: calc(var(--pad) + 272px); translate: none; }
+  #t-horn { width: 104px; height: 58px; }
+  #t-tip button { width: 78px; height: 88px; }
+}
+@media (max-height: 470px) and (max-width: 700px) {
+  .touching #way { display: none; }
+  .touching { --wheel: 146px; }
+  #t-tip { right: calc(var(--pad) + 218px); } #t-tip button { width: 70px; height: 79px; }
+}
+/* a tablet has room for everything, just not for small buttons */
+@media (min-height: 471px) { .touching .knob { width: max(48px, 48 * var(--u)); height: max(48px, 48 * var(--u)); } }
+
+/* a short screen: the road's name must stay clear of the logo above it */
+@media (max-height: 410px) and (min-aspect-ratio: 1/1) {
+  .home .logo { width: calc(176 * var(--m)); }
+  .home .about { bottom: calc(var(--bot) + 158 * var(--m)); }
+  .home .about .big { font-size: calc(56 * var(--m)); }
+  .home .facts { margin-top: calc(5 * var(--m)); }
+  .home .loads { margin-top: calc(9 * var(--m)); } .home .loads button { height: calc(64 * var(--m)); }
+}
+@media (max-height: 340px) and (min-aspect-ratio: 1/1) { .home .logo { width: calc(130 * var(--m)); } }
+/* the button on the "turn your phone" page is drawn with the menus' unit, which only the menus define */
+#turn { --m: .8px; }
+/* a tablet held upright is too narrow for the load, the road and the switches side by side: the switches go below the load */
+@media (max-aspect-ratio: 1/1) and (min-width: 581px) { .touching #panel { top: calc(var(--top) + 64 * var(--u)); } }

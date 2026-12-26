@@ -9,12 +9,12 @@ const arg = process.argv[2] ?? 'all', pace = +(process.argv[3] ?? 1);
 const list = arg === 'all' ? LEVELS : [LEVELS[+arg]];
 for (const level of list) {
   const t0 = performance.now();
-  const sim = new Sim(RAPIER, { level });
+  const sim = new Sim(RAPIER, { level, truck: process.env.TRUCK, trailer: !!process.env.TRAILER, cargo: process.env.CARGO });
   const t1 = performance.now();
   const bot = new Bot(sim, { pace });
   const log = [];
   let steps = 0, worst = 0;
-  while (sim.state === 'drive' && !sim.atYard && sim.time < 260 && bot.still < 25) {
+  while (sim.state === 'drive' && !sim.atYard && sim.time < 300 && bot.still < 25) {
     const s0 = performance.now();
     sim.step(bot.input());
     worst = Math.max(worst, performance.now() - s0);

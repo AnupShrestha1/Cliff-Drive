@@ -16,8 +16,22 @@ export class Bot {
     }
     if (lo > hi) return (lo + hi) / 2;
     const k = track.curvature(z) * track.side; // the nose swings out, so the back axle rides the inside
-    this.want = clamp(0.1 + k * 7.5, lo, hi);
+    this.want = clamp(0.1 + k * (this.sim.trailer ? 7.5 + this.sim.trailer.spec.base ** 2 * 0.3 : 7.5), lo, hi); // a trailer cuts in further still
     return this.want;
+  }
+  /** With a trailer: run along the edge until the whole trailer is beside the log, stop, tip. */
+  pour() {
+    const { sim } = this, { truck, trailer, track, chute } = sim, inp = { throttle: 0, brake: 0, steer: 0, hand: false, tip: 0, horn: false };
+    const f = truck.toWorld(0, 0, 1, truck.pos.clone()).sub(truck.pos), side = track.side, v = truck.speed, B = trailer.spec.bed;
+    const head = Math.atan2(f.x * side, f.z) - Math.atan(track.slope(truck.pos.z)) * side;
+    this.phase ||= 'in';
+    if (this.phase === 'in') {
+      inp.steer = clamp((chute.u + 1.75 - track.uAt(truck.pos.x, truck.pos.z)) * 0.5 - head * 1.8, -1, 1) * side;
+      const left = (chute.z0 + chute.z1) / 2 + 1.5 - (trailer.pos.z + (B.z0 + B.z1) / 2);
+      if (left < 0.3) this.phase = 'halt';
+      inp.throttle = v < Math.min(2.6, 0.5 + left) ? 0.5 : 0; inp.brake = v > Math.min(3.2, 0.9 + left) ? 0.4 : 0;
+    } else if (this.phase === 'halt') { inp.brake = 1; if (v < 0.1) this.phase = 'tip'; } else inp.tip = 1;
+    return inp;
   }
   /** In the yard: hug the edge, swing towards the rock, reverse square to the log, tip. */
   yard() {
@@ -42,7 +56,7 @@ export class Bot {
     return inp;
   }
   input() {
-    if (this.sim.atYard) return this.yard();
+    if (this.sim.atYard) return this.sim.trailer ? this.pour() : this.yard();
     const { sim } = this, { truck, track } = sim;
     const z = truck.pos.z, v = Math.max(0, truck.speed);
     const inp = { throttle: 0, brake: 0, steer: 0, hand: false, tip: 0, horn: false };
@@ -54,8 +68,8 @@ export class Bot {
     const loc = truck.toLocal(sim._t || (sim._t = truck.pos.clone()), truck.pos.clone());
     sim._t.set(p.x, p.y, p.z);
     truck.toLocal(sim._t, loc);
-    const dz = loc.z + 1.96, d2 = dz * dz + loc.x * loc.x;
-    const ang = Math.atan((2 * 4.56 * loc.x) / d2);
+    const dz = loc.z - truck.spec.rear, d2 = dz * dz + loc.x * loc.x;
+    const ang = Math.atan((2 * truck.spec.base * loc.x) / d2);
     inp.steer = clamp(ang / (0.66 / (1 + v * 0.055)), -1, 1);
     let want = 7 * this.pace;
     for (let s = 0; s < 26; s += 2) {
@@ -64,11 +78,11 @@ export class Bot {
     }
     for (const t of ['slabs', 'bridge', 'slide', 'mud', 'stream', 'bank', 'ice']) if (track.zoneSum(t, z + 5, 9) > 0.2) want = Math.min(want, 3 * this.pace);
     for (const o of sim.vehicles) {
-      const gap = o.ground.z - o.h[2] - z - 3.95;
+      const gap = o.ground.z - o.h[2] - z - truck.spec.front;
       if (gap > -9 && gap < 22) want = Math.min(want, o.parked ? 1.8 + Math.max(0, gap) * 0.15 : o.live && z < o.bay - 14 ? 1.5 : Math.max(0, gap - 9) * 0.25);
       if (o.live && !o.parked && z > o.bay - 26) want = 0;
     }
-    for (const g of sim.goats) if (g.state !== 'safe' && g.z > z && g.z - z < 28) { inp.horn = true; if (g.z - z < 13) want = 0; }
+    for (const g of sim.goats) if (!g.quit && g.state !== 'safe' && g.z > z && g.z - z < 28) { inp.horn = true; if (g.z - z < 13) want = 0; }
     for (const s of sim.loose) if (s.kind === 'boulder' && s.body) { const t = s.body.translation(); if (t.z > z && t.z - z < 14 && Math.hypot(...Object.values(s.body.linvel())) > 1.2) want = 0; }
     const e = want - v;
     if (e > 0) inp.throttle = clamp(e * 0.6 + 0.15, 0, 1);

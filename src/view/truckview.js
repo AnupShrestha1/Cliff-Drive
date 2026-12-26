@@ -1,35 +1,40 @@
 import * as THREE from 'three';
 import { A } from './assets.js';
-import { DIM } from '../sim/truck.js';
+import { TRUCKS } from '../sim/trucks.js';
 import { Pose } from './pose.js';
 
 const AREA = { cab: [0, 1290, 484, 368], body: [492, 1290, 484, 368] }; // painted areas of the truck's texture
 export const PAINTS = [
-  { id: 'marigold', name: 'Marigold', cab: null, body: null, cost: 0 },
-  { id: 'chilli', name: 'Red Chilli', cab: '#c8281d', body: '#e0a21a', cost: 1500 },
-  { id: 'peacock', name: 'Peacock', cab: '#1467a8', body: '#1c8f6d', cost: 2500 },
-  { id: 'rani', name: 'Rani Pink', cab: '#c92f7c', body: '#4b3aa0', cost: 3500 },
-  { id: 'parrot', name: 'Parrot', cab: '#3f9a2c', body: '#d2452a', cost: 4500 },
+  { id: 'marigold', name: 'Amber', cab: null, body: null, cost: 0 },
+  { id: 'chilli', name: 'Signal Red', cab: '#c8281d', body: '#e0a21a', cost: 1500 },
+  { id: 'peacock', name: 'Blue', cab: '#1467a8', body: '#1c8f6d', cost: 2500 },
+  { id: 'rani', name: 'Magenta', cab: '#c92f7c', body: '#4b3aa0', cost: 3500 },
+  { id: 'parrot', name: 'Green', cab: '#3f9a2c', body: '#d2452a', cost: 4500 },
 ];
 const TRAFFIC = [null, ['#b5231c', '#8f1f1a'], ['#2a69ad', '#d8a226'], ['#d9d3c4', '#2f7f57']];
 
 const cache = new Map();
 /** Repaints the bodywork by changing hue only, so the wear, rust and shading in the texture survive. */
-export function repaint(map, areas, scale = 1, key = '') {
+export function repaint(map, areas, scale = 1, key = '', pale = false, was = null) {
   const id = map.uuid + key;
   if (cache.has(id)) return cache.get(id);
   const im = map.image, c = document.createElement('canvas');
   c.width = im.width; c.height = im.height;
   const g = c.getContext('2d');
   g.drawImage(im, 0, 0);
-  for (const [[x, y, w, h], color] of areas) {
+  const luma = (q) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(q.slice(i, i + 2), 16)); return 0.3 * r + 0.59 * g + 0.11 * b; };
+  for (const [i, [[x, y, w, h], color]] of areas.entries()) {
     if (!color) continue;
     const l = new THREE.Color(color).getHSL({}).l;
-    const r = [x * scale, y * scale, w * scale, h * scale];
+    const r = [(x - 4) * scale, (y - 4) * scale, (w + 8) * scale, (h + 8) * scale]; // a little over, or the old colour shows at the seams
+    if (pale) { g.globalCompositeOperation = 'multiply'; g.fillStyle = color; g.fillRect(...r); continue; } // white bodywork has no hue to change, so tint it
     g.globalCompositeOperation = 'color';
     g.fillStyle = color;
     g.fillRect(...r);
-    if (l < 0.42) { g.globalCompositeOperation = 'multiply'; g.fillStyle = `rgba(${[0, 0, 0].map(() => Math.round(120 + l * 320)).join()},1)`; g.fillRect(...r); }
+    if (was) { // red over bright yellow would come out pink, so bring the brightness down to the new colour's
+      const k = Math.round(255 * Math.min(1, luma(color) / luma(was[i])));
+      g.globalCompositeOperation = 'multiply'; g.fillStyle = `rgb(${k},${k},${k})`; g.fillRect(...r);
+    } else if (l < 0.42) { g.globalCompositeOperation = 'multiply'; g.fillStyle = `rgba(${[0, 0, 0].map(() => Math.round(120 + l * 320)).join()},1)`; g.fillRect(...r); }
   }
   const t = new THREE.CanvasTexture(c);
   t.flipY = false;
@@ -62,9 +67,10 @@ const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _v = new THREE.Vect
 
 /** The player's truck: draws whatever state the physics is in, plus dents, lamps and lost parts. */
 export class TruckView {
-  constructor(paint = 0, sides = 0) {
+  constructor(paint = 0, sides = 0, spec = TRUCKS[0], tow = false) {
+    this.spec = spec;
     const root = (this.root = new THREE.Group());
-    const src = A.gltf.truck.scene.clone(true);
+    const src = A.gltf[spec.model].scene.clone(true);
     root.add(src);
     this.n = {};
     this.mats = {};
@@ -93,9 +99,9 @@ export class TruckView {
     // brake, reverse and head lamps glow through their own material
     for (const [k, c] of [['Lamp_Head', '#ffe9bd'], ['Lamp_Brake', '#ff2413'], ['Lamp_Reverse', '#ffffff'], ['Lamp_Indicator', '#ff9414']]) this.mats[k].emissive.set(c);
     this.ram = this.n.Ram;
-    const box = new THREE.Box3().setFromObject(this.ram.isMesh ? this.ram : this.ram.children[0] || this.ram);
+    const box = new THREE.Box3().setFromObject(this.ram);
     this.ramLen = Math.max(0.3, box.max.y - this.ram.position.y);
-    this.ramTop = new THREE.Vector3(0, box.max.y - DIM.hingeY, this.ram.position.z - DIM.hingeZ);
+    this.ramTop = new THREE.Vector3(0, box.max.y - spec.hinge[0], this.ram.position.z - spec.hinge[1]);
     this.wheelBase = this.n.SteeringWheel.quaternion.clone();
     this.pose = new Pose();
     this.w = null;
@@ -104,15 +110,16 @@ export class TruckView {
     this.jolt = 0;
     // headlights
     this.head = new THREE.SpotLight('#ffe6b8', 0, 85, 0.62, 0.55, 1.35);
-    this.head.position.set(0, 1.5, 4);
+    this.head.position.set(0, 1.5, spec.front + 0.05);
     this.head.target.position.set(0, -0.6, 22);
     // light thrown back by the road, and the red glow behind
     this.bounce = new THREE.PointLight('#ffdfae', 0, 30, 1.5);
     this.bounce.position.set(0, 2.2, 10);
     this.tail = new THREE.PointLight('#ff3b20', 0, 14, 1.6);
-    this.tail.position.set(0, 1.6, -5.2);
+    this.tail.position.set(0, 1.6, tow ? spec.trailer.king + spec.trailer.back - 1.4 : -5.2);
     root.add(this.head, this.head.target, this.bounce, this.tail);
-    if (sides) this.raiseSides(sides);
+    if (tow) this.n.TipperBody.visible = this.ram.visible = false; // the tipping bed stays at home
+    else if (sides) this.raiseSides(sides);
   }
 
   setPaint(i) {
@@ -121,23 +128,23 @@ export class TruckView {
       const m = this.mats[k];
       this.base ||= {};
       this.base[k] ||= m.map;
-      m.map = p.cab ? repaint(this.base[k], [[AREA.cab, p.cab], [AREA.body, p.body]], this.base[k].image.width / 2048, p.id) : this.base[k];
+      m.map = p.cab ? repaint(this.base[k], [[AREA.cab, p.cab], [AREA.body, p.body]], this.base[k].image.width / 2048, p.id, this.spec.pale, this.spec.bright && this.spec.tin) : this.base[k];
     }
   }
 
   /** Extra planks on top of the bed sides, one row for each upgrade. */
   raiseSides(n) {
     const mat = new THREE.MeshStandardMaterial({ map: A.tex.wood || null, color: '#a87842', roughness: 0.85 });
-    const B = DIM.bed, h = 0.18, len = B.z1 - B.z0;
+    const B = this.spec.bed, [hy, hz] = this.spec.hinge, h = 0.18, len = B.z1 - B.z0;
     for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(0.05, h - 0.025, len - 0.1), mat);
-      b.position.set(s * (B.x + 0.05), B.y1 + 0.06 + h * (i + 0.5) - DIM.hingeY, (B.z0 + B.z1) / 2 - DIM.hingeZ);
+      b.position.set(s * (B.x + 0.05), B.y1 + 0.06 + h * (i + 0.5) - hy, (B.z0 + B.z1) / 2 - hz);
       b.castShadow = b.receiveShadow = true;
       this.n.TipperBody.add(b);
     }
     for (const s of [-1, 1]) for (const z of [B.z0 + 0.4, (B.z0 + B.z1) / 2, B.z1 - 0.4]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, h * n + 0.12, 0.09), this.mats.Steel);
-      post.position.set(s * (B.x + 0.1), B.y1 + (h * n) / 2 - DIM.hingeY + 0.03, z - DIM.hingeZ);
+      post.position.set(s * (B.x + 0.1), B.y1 + (h * n) / 2 - hy + 0.03, z - hz);
       this.n.TipperBody.add(post);
     }
   }
@@ -166,13 +173,13 @@ export class TruckView {
     this.n.TipperBody.rotation.x = -tilt;
     this.n.Tailgate.rotation.x = mix('gate');
     _p.copy(this.ramTop).applyAxisAngle(X, -tilt);
-    _p.y += DIM.hingeY; _p.z += DIM.hingeZ;
+    _p.y += this.spec.hinge[0]; _p.z += this.spec.hinge[1];
     _d.copy(_p).sub(this.ram.position);
     this.ram.scale.y = _d.length() / this.ramLen;
     this.ram.quaternion.setFromUnitVectors(Y, _d.normalize());
     this.n.SteeringWheel.quaternion.copy(this.wheelBase).multiply(_q.setFromAxisAngle(Y, steer * 5.2));
     // a diesel at idle shakes its cab
-    const shake = truck.dead ? 0 : 0.0016 + 0.0012 * truck.throttle;
+    const shake = truck.dead || truck.off ? 0 : 0.0016 + 0.0012 * truck.throttle;
     this.n.Cab.rotation.z = Math.sin(time * 71) * shake * 0.4;
     const M = this.mats;
     M.Lamp_Brake.emissiveIntensity = braking ? 3.4 : lights ? 0.7 : 0.12;
@@ -188,7 +195,7 @@ export class TruckView {
   dent(local, dir, dv) {
     const R = Math.min(1.3, 0.45 + dv * 0.16), depth = Math.min(0.34, dv * 0.055);
     this.root.updateMatrixWorld(true);
-    for (const name of ['Cab', 'Bumper', 'TipperBody', 'Tailgate', 'Door_L', 'Door_R', 'Mirror_L', 'Mirror_R', 'Chassis']) {
+    for (const name of this.soft || ['Cab', 'Bumper', 'TipperBody', 'Tailgate', 'Door_L', 'Door_R', 'Mirror_L', 'Mirror_R', 'Chassis']) {
       const node = this.n[name];
       if (!node || !node.visible) continue;
       node.traverse((o) => {

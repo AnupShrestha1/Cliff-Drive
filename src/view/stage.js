@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { buildSky } from './terrain.js';
+import { PHONE } from '../device.js';
+
+// by quality, lightest first: the finest pixels we draw, the size of the shadow map, and how far from the truck shadows reach
+const TIER = PHONE ? { pixel: [1, 1.3, 1.6], shadow: [768, 1024, 1024], half: [15, 16, 18] } : { pixel: [1, 1.35, 1.75], shadow: [1024, 1536, 2048], half: [16, 20, 24] };
 
 /** The renderer, the light and the air. One stage lives for the whole visit; levels come and go on it. */
 export class Stage {
@@ -12,7 +16,7 @@ export class Stage {
     r.info.autoReset = false;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(52, 1, 0.12, 3200);
-    this.mirrorCam = new THREE.PerspectiveCamera(50, 0.7, 0.05, 900);
+    this.mirrorCams = [0, 1].map(() => new THREE.PerspectiveCamera(50, 0.7, 0.05, PHONE ? 260 : 900)); // the drop side, then the mountain side
     this.scene.add(this.camera);
     this.sun = new THREE.DirectionalLight('#fff', 3);
     this.sun.castShadow = true;
@@ -21,11 +25,11 @@ export class Stage {
     this.hemi = new THREE.HemisphereLight('#fff', '#888', 1);
     this.scene.add(this.sun, this.sun.target, this.hemi);
     this.scene.fog = new THREE.FogExp2('#ccd', 0.002);
-    // the wing mirror is drawn to its own small picture, then flipped onto the screen like real glass
-    this.glass = new THREE.WebGLRenderTarget(256, 384, { type: THREE.HalfFloatType, samples: 2 });
+    // each wing mirror is drawn to its own small picture, then flipped onto the screen like real glass
+    this.glass = [0, 1].map(() => new THREE.WebGLRenderTarget(256, 384, { type: THREE.HalfFloatType, samples: 2 }));
     this.glassScene = new THREE.Scene();
     this.glassCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2);
-    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).translate(0, 0, -1), new THREE.MeshBasicMaterial({ map: this.glass.texture, fog: false, depthTest: false }));
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).translate(0, 0, -1), (this.glassMat = new THREE.MeshBasicMaterial({ map: this.glass[0].texture, fog: false, depthTest: false })));
     const uv = quad.geometry.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
     quad.frustumCulled = false;
@@ -34,13 +38,13 @@ export class Stage {
     this.quality = 2; // 2 full, 1 lighter, 0 lightest
     this.pixel = 1;
     this.slow = 0;
-    this.setQuality(2);
+    this.setQuality(PHONE ? 1 : 2);
     this.resize();
   }
 
   setQuality(q) {
     this.quality = q;
-    const size = [1024, 1536, 2048][q], half = [16, 20, 24][q], s = this.sun.shadow;
+    const size = TIER.shadow[q], half = TIER.half[q], s = this.sun.shadow;
     s.mapSize.set(size, size);
     if (s.map) { s.map.dispose(); s.map = null; }
     Object.assign(s.camera, { left: -half, right: half, top: half, bottom: -half, near: 1, far: 120 });
@@ -52,7 +56,7 @@ export class Stage {
   resize(w = innerWidth, h = innerHeight) {
     this.w = Math.max(1, w);
     this.h = Math.max(1, h);
-    const cap = [1, 1.35, 1.75][this.quality];
+    const cap = TIER.pixel[this.quality];
     this.pixel = Math.min(devicePixelRatio || 1, cap);
     this.renderer.setPixelRatio(this.pixel);
     this.renderer.setSize(this.w, this.h, false);
@@ -96,7 +100,11 @@ export class Stage {
     this.sun.target.updateMatrixWorld();
   }
 
-  render(mirror) {
+  /** Builds every shader on this road while the shutter is still down, or the first bus or goat to come into sight would freeze the picture. */
+  warm() { this.renderer.compile(this.scene, this.camera); }
+
+  /** `mirrors`: where each wing mirror goes on screen, in the order of mirrorCams. */
+  render(mirrors) {
     const r = this.renderer;
     r.info.reset();
     this.sky.position.copy(this.camera.position);
@@ -104,37 +112,55 @@ export class Stage {
     r.setScissorTest(false);
     r.shadowMap.autoUpdate = true;
     r.render(this.scene, this.camera);
-    if (mirror) {
-      const { x, y, w, h } = mirror, k = this.pixel;
-      if (this.glass.width !== Math.round(w * k) || this.glass.height !== Math.round(h * k)) this.glass.setSize(Math.round(w * k), Math.round(h * k));
+    if (!mirrors) return;
+    // they take turns, so a frame never pays for more than one; a slow machine rests every other frame too
+    const turn = this.frame++, every = this.quality && !PHONE ? 1 : 2;
+    [].concat(mirrors).forEach(({ x, y, w, h }, i) => {
+      const k = this.pixel, glass = this.glass[i], cam = this.mirrorCams[i], gw = Math.round(w * k), gh = Math.round(h * k);
+      const resized = glass.width !== gw || glass.height !== gh;
+      if (resized) glass.setSize(gw, gh);
       r.autoClear = true;
-      if (this.frame++ % 2 === 0) {
+      if (resized || turn % (2 * every) === i * every) {
         r.shadowMap.autoUpdate = false;
-        this.mirrorCam.aspect = w / h;
-        this.mirrorCam.updateProjectionMatrix();
-        this.sky.position.copy(this.mirrorCam.position);
-        r.setRenderTarget(this.glass);
-        r.render(this.scene, this.mirrorCam);
+        cam.aspect = w / h;
+        cam.updateProjectionMatrix();
+        this.sky.position.copy(cam.position);
+        r.setRenderTarget(glass);
+        r.render(this.scene, cam);
         r.setRenderTarget(null);
       }
+      this.glassMat.map = glass.texture;
       r.setViewport(x, this.h - y - h, w, h);
       r.setScissor(x, this.h - y - h, w, h);
       r.setScissorTest(true);
       r.render(this.glassScene, this.glassCam);
       r.setScissorTest(false);
-    }
+    });
   }
 
-  /** Steps quality down if the machine cannot keep up, and back up again if that turns out not to help (a 30 Hz screen, say). */
+  /**
+   * Steps quality down while the machine cannot keep up. Screens show 60, 30 or 20 pictures a second and nothing in between, so one step often
+   * looks like no help at all: judge only once every step has been tried, and go back up if even the lightest is no faster (a 30 Hz screen, say).
+   * Returns true when it changed something.
+   */
   watch(ms) {
-    if (ms > 120 || this.settled) return;
-    this.avg = this.avg === undefined ? ms : this.avg + (ms - this.avg) * 0.02;
+    if (this.settled) return false;
+    this.long = ms > 120 ? (this.long || 0) + 1 : 0;
+    if (this.long && this.long < 6) return false; // one long frame is a hiccup; a row of them is a very slow machine
+    ms = Math.min(ms, 250);
     this.clock = (this.clock || 0) + ms;
-    if (this.clock < 3000) return;
-    if (this.before && this.avg > this.before * 0.87) { this.setQuality(this.quality + 1); this.settled = true; return; }
-    this.before = 0;
-    if (this.avg > 23 && this.quality > 0) { this.before = this.avg; this.setQuality(this.quality - 1); this.avg = undefined; }
-    this.clock = 0;
+    if (this.clock < 400) return false; // the frames just after a change are never typical
+    this.avg = this.avg === undefined ? ms : this.avg + (ms - this.avg) * 0.02;
+    if (this.clock < 2600) return false;
+    const { avg } = this;
+    this.clock = 0; this.avg = undefined;
+    if (avg <= 21) return false;
+    this.first ||= { avg, quality: this.quality };
+    if (this.quality > 0) { this.setQuality(this.quality - 1); return true; }
+    this.settled = true;
+    if (avg < this.first.avg * 0.87 || PHONE) return false; // a phone stays light: it runs cooler for it
+    this.setQuality(this.first.quality);
+    return true;
   }
 }
 const _a = new THREE.Vector3(), _b = new THREE.Vector3();

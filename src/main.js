@@ -1,27 +1,40 @@
 import '@fontsource/baloo-2/700.css';
-import '@fontsource/baloo-2/800.css';
 import '@fontsource/barlow-condensed/600.css';
 import '@fontsource/barlow-condensed/700.css';
+import '@fontsource/barlow-condensed/800.css';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { loadAssets } from './view/assets.js';
+import { A, loadAssets, loadTruck } from './view/assets.js';
 import { Stage } from './view/stage.js';
+import { PHONE, fill, filled, fillOnce } from './device.js';
 import { LevelView } from './view/levelview.js';
 import { PAINTS } from './view/truckview.js';
 import { VIEWS } from './view/cameras.js';
 import { Sim, DT } from './sim/world.js';
 import { LEVELS } from './levels.js';
+import { truckById } from './sim/trucks.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { UI } from './ui.js';
+import { Dash } from './dash.js';
+import { SWITCHES, freshSwitches, wire } from './switches.js';
 import { Platform } from './platform.js';
-import { save, store, payout, rupees, UPGRADES } from './save.js';
+import { save, store, payout, worth, cash, coatOf, hitched, loaded, UPGRADES } from './save.js';
+import { cargoById } from './sim/cargo.js';
 
 const canvas = document.getElementById('view');
 const input = new Input(), audio = new Audio(), ui = new UI(input, act);
 const IDLE = { throttle: 0, brake: 0, steer: 0, hand: true, tip: 0, horn: false };
+const dash = new Dash(document.getElementById('dash'));
 let stage, view, sim, mode = 'boot', index = 0, pick = 0, last = 0, acc = 0, slow = 1, idleT = 0;
+let sw = freshSwitches(); // what is switched on in the cab
+let nag = 0;
+let spree = []; // when the last few boulders fell off
 let run = null; // this trip: { falls, time, from, stones, damage }
 let busy = false, fellT = 0, still = 0;
+let craneAt = -1e9; // when R was first pressed: it takes two
+let shown = truckById(save.truck).id; // the truck on screen: yours, or one you are looking over in the workshop
+let towing = hitched(shown); // is its trailer on? the same goes: you may look before you buy
+const look = () => ({ truck: shown, paint: coatOf(shown), sides: save.up.sides });
 
 const frames = (n) => new Promise((r) => { const f = () => (n-- > 0 ? (document.hidden ? setTimeout(f, 16) : requestAnimationFrame(f)) : r()); f(); });
 
@@ -30,8 +43,9 @@ async function boot() {
   Platform.onPause = () => audio.hold(true);
   Platform.onResume = () => audio.hold(false);
   stage = new Stage(canvas);
-  await Promise.all([portal, RAPIER.init(), loadAssets((f) => ui.loading(0.1 + f * 0.8)), document.fonts.load('700 40px "Baloo 2"', 'खA'), document.fonts.load('800 40px "Baloo 2"', 'खA'), document.fonts.load('700 40px "Barlow Condensed"')]);
+  await Promise.all([portal, RAPIER.init(), loadAssets((f) => ui.loading(0.1 + f * 0.8), truckById(shown).model, towing && truckById(shown).trailer.model), document.fonts.load('700 40px "Baloo 2"', 'खA'), document.fonts.load('700 40px "Barlow Condensed"'), document.fonts.load('800 40px "Barlow Condensed"')]);
   ui.loading(0.95);
+  if (towing && !A.gltf[truckById(shown).trailer.model]) towing = false;
   audio.sound = save.sound; audio.music = save.music;
   index = pick = Math.min(save.open - 1, LEVELS.length - 1);
   await frames(2);
@@ -47,12 +61,13 @@ async function boot() {
 function buildRoad(i) {
   const level = LEVELS[i], same = view && view.sim.level === level;
   const old = sim;
-  sim = new Sim(RAPIER, { level, upgrades: save.up, track: same ? view.sim.track : undefined });
-  if (same) view.attach(sim, { paint: save.paint, sides: save.up.sides });
-  else { if (view) view.dispose(); view = new LevelView(stage, sim, { paint: save.paint, sides: save.up.sides }); }
+  sim = new Sim(RAPIER, { level, cargo: loaded(), truck: shown, trailer: towing, upgrades: save.up, track: same ? view.sim.track : undefined });
+  if (same) view.attach(sim, look());
+  else { if (view) view.dispose(); view = new LevelView(stage, sim, look()); }
   if (old) old.dispose();
   index = i;
   acc = 0; slow = 1;
+  stage.warm();
 }
 
 async function travel(i, then) {
@@ -60,7 +75,7 @@ async function travel(i, then) {
   busy = true;
   Platform.play(false);
   const l = LEVELS[i];
-  await ui.curtain(true, `${l.hi} · ${l.name}`, l.tip);
+  await ui.curtain(true, l.name, l.tip);
   ui.clear(); ui.showHud(false);
   await Platform.advert();
   await frames(2);
@@ -75,7 +90,9 @@ async function travel(i, then) {
 
 function begin() {
   mode = 'drive';
-  run = { falls: 0, time: 0, from: 4, stones: sim.total, damage: 0 };
+  run = { falls: 0, time: 0, from: 4, stones: sim.total, total: sim.total, damage: 0 };
+  spree = [];
+  sw = freshSwitches(view.theme.night);
   view.rig.show = null;
   view.rig.view = VIEWS.includes(save.view) ? save.view : 'chase';
   view.rig.cut();
@@ -100,14 +117,15 @@ async function retry() {
   if (busy) return;
   busy = true;
   mode = 'wait';
-  await ui.curtain(true, LEVELS[index].hi + ' · ' + LEVELS[index].name, ['Slow in, slower out.', 'Watch the mirror. The outer wheels tell you everything.', LEVELS[index].tip][run.falls % 3]);
+  await ui.curtain(true, LEVELS[index].name, ['Slow in, slower out.', 'Watch the mirrors. The outer wheels tell you everything.', LEVELS[index].tip][run.falls % 3]);
   ui.clear();
   await frames(2);
   const old = sim;
-  sim = new Sim(RAPIER, { level: LEVELS[index], upgrades: save.up, startZ: run.from, stones: run.stones, track: old.track });
-  view.attach(sim, { paint: save.paint, sides: save.up.sides });
+  sim = new Sim(RAPIER, { level: LEVELS[index], cargo: old.cargo.id, truck: shown, trailer: towing, upgrades: save.up, startZ: run.from, stones: run.stones, total: run.total, track: old.track });
+  view.attach(sim, look());
   old.dispose();
   acc = 0; slow = 1;
+  sw = { ...sw, engine: true, park: false };
   mode = 'drive';
   view.rig.cut();
   ui.showHud(true, sim);
@@ -122,7 +140,7 @@ function finish(e) {
   mode = 'done';
   Platform.play(false);
   const level = LEVELS[index], time = run.time + e.time;
-  const r = payout(level, { delivered: e.delivered, total: e.total, damage: run.damage + e.damage, time, falls: run.falls });
+  const r = payout(level, { delivered: e.delivered, total: e.total, damage: run.damage + e.damage, time, falls: run.falls, cargo: sim.cargo.id });
   const opened = r.stars > 0 && index + 1 >= save.open && index + 1 < LEVELS.length;
   if (opened) save.open = index + 2;
   save.money += r.sum; save.trips++;
@@ -135,45 +153,106 @@ function finish(e) {
     if (mode !== 'done') return;
     ui.showHud(false);
     view.rig.show = { angle: 0.95, far: 13, high: 3.4, shift: 3.2, low: 1.6, lowTall: -1.4 };
-    ui.slip(level, r, { ...e, falls: run.falls }, index + 1 < LEVELS.length && index + 1 < save.open);
+    ui.slip(level, r, { ...e, falls: run.falls, cargo: sim.cargo }, index + 1 < LEVELS.length && index + 1 < save.open);
     let shown = 0, k = 0;
-    const count = setInterval(() => { shown = Math.min(r.sum, shown + Math.max(10, r.sum / 22)); ui.tally(shown); audio.coin(k++); if (shown >= r.sum) clearInterval(count); }, 55);
+    const count = setInterval(() => { if (ui.name !== 'slip') return clearInterval(count); shown = Math.min(r.sum, shown + Math.max(10, r.sum / 22)); ui.tally(shown); audio.coin(k++); if (shown >= r.sum) clearInterval(count); }, 55);
   }, 900);
 }
 
 function act(what, arg) {
   audio.wake();
   if (busy) return;
-  if (!['yes', 'retry', 'rescue'].includes(what) || ui.name) audio.knock();
+  if (what.startsWith('nav-')) return ui.move(what.slice(4));
+  if (what === 'back') { if (mode === 'pause' || mode === 'shop') act('pause'); return; }
+  if (what !== 'yes' && (!['retry', 'rescue'].includes(what) || ui.name)) audio.knock();
   if (what === 'pick') { pick = +arg; ui.home(pick); }
-  else if (what === 'drive') { if (pick < save.open) travel(pick, begin); }
+  else if (what === 'cargo') {
+    const c = cargoById(arg);
+    if (mode !== 'home' || c.id === loaded()) return;
+    if (c.open > save.open) return ui.toast(`${c.name}: not yet`, `Nobody trusts you with that until you have opened ${LEVELS[c.open - 1].name}.`);
+    save.cargo = c.id; store(); refit(); audio.cargo(c.id, 0.7); ui.home(pick);
+  } else if (what === 'drive') { if (pick < save.open) { fillOnce(); travel(pick, begin); } }
+  else if (what === 'tray') ui.tray();
+  else if (what === 'fill') fill(!filled());
   else if (what === 'next') { pick = index + 1; travel(pick, begin); }
   else if (what === 'again') travel(index, begin);
-  else if (what === 'home') { if (mode === 'home' || mode === 'shop') { mode = 'home'; view.rig.show.angle = 0.6; goHome(); } else { pick = index; travel(index, goHome); } }
-  else if (what === 'shop') { const open = () => { mode = 'shop'; view.rig.show = { angle: 0.86, far: 11, high: 2.6, shift: 1.4, low: 0.7, lowTall: -0.6 }; ui.shop(); }; if (mode === 'home') open(); else travel(index, open); }
+  else if (what === 'home') { if (mode === 'home' || mode === 'shop') { if (shown !== save.truck || towing !== hitched(shown)) { shown = save.truck; towing = hitched(shown); refit(); } mode = 'home'; view.rig.show.angle = 0.6; goHome(); } else { pick = index; travel(index, goHome); } }
+  else if (what === 'shop') { const open = () => { mode = 'shop'; view.rig.show = { angle: 0.86, far: 13.5, high: 2.7, shift: -0.9, low: 0.6, lowTall: 2 }; ui.shop(shown, towing); }; if (mode === 'home') open(); else travel(index, open); }
   else if (what === 'buy') {
     const u = UPGRADES.find((q) => q.id === arg), n = save.up[arg];
-    if (n < 3 && save.money >= u.cost[n]) { save.money -= u.cost[n]; save.up[arg]++; store(); audio.coin(3); refit(); ui.shop(); } else if (n < 3) ui.toast('Not yet', `${rupees(u.cost[n] - save.money)} short. One more trip.`);
+    if (n < 3 && save.money >= u.cost[n]) { save.money -= u.cost[n]; save.up[arg]++; store(); audio.coin(3); refit(); ui.shop(shown, towing); } else if (n < 3) ui.toast('Not yet', `${cash(u.cost[n] - save.money)} short. One more trip.`);
   } else if (what === 'paint') {
     const i = +arg;
-    if (!save.paints.includes(i)) { if (save.money < PAINTS[i].cost) return ui.toast('Not yet', `${rupees(PAINTS[i].cost - save.money)} short. One more trip.`); save.money -= PAINTS[i].cost; save.paints.push(i); audio.coin(3); }
-    save.paint = i; store(); view.truck.setPaint(i); ui.shop();
-  } else if (what === 'pause') { if (mode === 'drive') { mode = 'pause'; Platform.play(false); audio.setHorn(false); ui.showHud(false); ui.pause(); } else if (mode === 'pause') act('resume'); }
+    if (!save.paints.includes(i)) { if (save.money < PAINTS[i].cost) return ui.toast('Not yet', `${cash(PAINTS[i].cost - save.money)} short. One more trip.`); save.money -= PAINTS[i].cost; save.paints.push(i); audio.coin(3); }
+    save.coats[shown] = i; store(); view.truck.setPaint(i); ui.shop(shown, towing);
+  } else if (what === 'truck') showTruck(arg);
+  else if (what === 'body') showTruck(shown, arg === 'trailer');
+  else if (what === 'hire') {
+    const t = truckById(arg);
+    if (save.trucks.includes(t.id)) return;
+    if (save.money < t.cost) return ui.toast('Not yet', `${cash(t.cost - save.money)} short. Deliver a few more loads.`);
+    save.money -= t.cost; save.trucks.push(t.id); save.truck = t.id; store(); audio.coin(3); ui.shop(shown, towing);
+  } else if (what === 'rig') {
+    const r = truckById(arg).trailer;
+    if (!r || save.trailers.includes(arg)) return;
+    if (save.money < r.cost) return ui.toast('Not yet', `${cash(r.cost - save.money)} short. Deliver a few more loads.`);
+    save.money -= r.cost; save.trailers.push(arg); save.hitch[arg] = true; store(); audio.coin(3); ui.shop(shown, towing);
+  } else if (what === 'pause') { if (mode === 'drive') { mode = 'pause'; Platform.play(false); audio.setHorn(false); ui.showHud(false); ui.pause(); } else if (mode === 'pause') act('resume'); else if (mode === 'shop') act('home'); }
   else if (what === 'resume') { mode = 'drive'; ui.clear(); ui.showHud(true, sim); input.clear(); Platform.play(true); }
-  else if (what === 'rescue') { if (mode === 'drive' || mode === 'pause') { run.time += sim.time; run.damage += sim.truck.damage; retry(); } }
+  else if (what === 'rescue') {
+    const L = sim.load, lose = mode === 'drive' && idleT < 6 && L.inBed + L.chute + L.yard > 0; // R is next to the keys for tipping: one slip must not cost the trip
+    if (lose && performance.now() - craneAt > 3000) { craneAt = performance.now(); return ui.toast('Call the crane?', 'Press again to go back to the last milestone'); }
+    craneAt = -1e9;
+    if (mode === 'drive' || mode === 'pause') { run.time += sim.time; run.damage += sim.truck.damage; retry(); } }
   else if (what === 'retry') { if (mode === 'fallen') retry(); }
-  else if (what === 'yes') { if (mode === 'fallen' && ui.name !== 'gone') { if (fellT > 0.8) ui.gone(sim, run.from); return; } const b = ui.screen.querySelector('[data-first]'); if (b && !ui.screen.contains(document.activeElement)) act(b.dataset.do, b.dataset.arg); }
+  else if (what === 'yes') { if (mode === 'fallen' && ui.name !== 'gone') { if (fellT > 0.8) ui.gone(sim, run.from); return; } ui.press(); }
   else if (what === 'view') { if (mode === 'drive') { save.view = view.rig.next(); store(); } }
-  else if (what === 'lights') view.lights = !view.lights;
+  else if (what.startsWith('sw-')) flick(what.slice(3));
   else if (what === 'sound' || what === 'music' || what === 'mirror') {
     save[what] = !save[what]; store(); audio.set(save.sound, save.music);
     if (mode === 'pause') ui.pause(); else if (mode === 'home') ui.home(pick);
   }
 }
+/** A switch in the cab. Every press says what it does now. */
+function flick(id) {
+  if (mode !== 'drive') return;
+  const s = SWITCHES.find((q) => q.id === id), on = (sw[id] = !sw[id]);
+  if (id === 'engine') on ? audio.starter() : audio.air();
+  else if (id === 'park') audio.air();
+  audio.knock();
+  ui.tray(true);
+  ui.toast(on ? s.on : s.off, on ? s.note : s.offNote);
+}
 input.onTap = act;
 
+/** Rolls another truck into the workshop. One you own becomes the one you drive; the rest are only for looking until paid for. */
+async function showTruck(id, tow = hitched(id)) {
+  const t = truckById(id);
+  if (t.id === shown && tow === towing) return;
+  busy = true;
+  ui.fetching(t.id);
+  try { await Promise.all([loadTruck(t.model), tow && loadTruck(t.trailer.model)]); } catch { busy = false; ui.shop(shown, towing); return ui.toast('No connection', `The ${t.name} could not be fetched. Try again.`); }
+  busy = false;
+  shown = t.id; towing = tow;
+  if (save.trucks.includes(shown)) { save.truck = shown; if (save.trailers.includes(shown)) save.hitch[shown] = tow; store(); }
+  refit();
+  ui.shop(shown, towing);
+}
+
 /** Fit new parts straight away so the truck on show has them. */
-function refit() { const old = sim; sim = new Sim(RAPIER, { level: LEVELS[index], upgrades: save.up, track: old.track }); view.attach(sim, { paint: save.paint, sides: save.up.sides }); old.dispose(); view.rig.fresh = true; }
+function refit() { const old = sim; sim = new Sim(RAPIER, { level: LEVELS[index], cargo: loaded(), truck: shown, trailer: towing, upgrades: save.up, track: old.track, quick: true }); view.attach(sim, look()); old.dispose(); view.rig.fresh = true; }
+
+/** Something has gone over the side. It costs you, so it had better be funny. */
+function spilled() {
+  const left = sim.load.inBed, c = sim.cargo;
+  ui.lose(worth(sim.level, left + 1, sim.total, c.id) - worth(sim.level, left, sim.total, c.id));
+  if (c.id === 'goats') audio.bleat(); else audio.cargo(c.id, 1);
+  if (c.id !== 'piano') audio.boing();
+  const now = sim.time;
+  spree = spree.filter((t) => now - t < 3 && t <= now); spree.push(now);
+  if (spree.length === Math.max(2, Math.min(5, Math.round(sim.total * 0.3)))) ui.toast(...c.spree);
+  else if (spree.length === 1 && now - (sim.joked ?? -99) > 14) { sim.joked = now; ui.toast(c.gone, c.oops[Math.floor(Math.random() * c.oops.length)]); }
+}
 
 const NAMES = { bus: 'Bus', tipper: 'Truck', tanker: 'Tanker', jeep: 'Jeep', auto: 'Auto' };
 function events() {
@@ -182,19 +261,25 @@ function events() {
     if (e.type === 'hit') audio.hit(e.dv);
     else if (e.type === 'crack') { if (e.s.kind === 'slab') audio.crack(); else audio.snapPlank(); }
     else if (e.type === 'break') { if (e.s.kind === 'slab') audio.crumble(); else audio.snapPlank(); }
-    else if (e.type === 'rockfall') { audio.rumble(); if (mode === 'drive') ui.toast('पत्थर!', 'Rocks coming down ahead'); }
+    else if (e.type === 'rockfall') { audio.rumble(); if (mode === 'drive') ui.toast('Rockfall!', 'Rocks coming down ahead'); }
     else if (e.type === 'boulder') audio.stone(1);
     else if (e.type === 'crumble') audio.crumble();
-    else if (e.type === 'chute') audio.stone(0.8);
+    else if (e.type === 'chute') audio.cargo(sim.cargo.id, 0.8);
+    else if (e.type === 'splat') audio.splat();
+    else if (e.type === 'smash') audio.smash();
+    else if (e.type === 'thud') audio.cargo(sim.cargo.id, 1);
+    else if (e.type === 'chute-open') audio.whoosh();
+    else if (e.type === 'jump' && Math.random() < 0.7) audio.bleat();
     else if (e.type === 'bleat') audio.bleat();
     else if (e.type === 'honk' || e.type === 'oncoming') { audio.otherHorn(e.v.model !== 'jeep' && e.v.model !== 'auto'); if (e.type === 'oncoming' && mode === 'drive') ui.toast(NAMES[e.v.model] + ' coming!', 'It will pull into the wide bit by the rock. You take the edge.'); }
     if (mode !== 'drive') continue;
-    if (e.type === 'spill') { ui.lose(); audio.stone(1); }
+    if (e.type === 'spill') spilled(e);
+    else if (e.type === 'bonk') audio.bonk(e.v, Math.hypot(e.x - sim.truck.pos.x, e.z - sim.truck.pos.z));
     else if (e.type === 'milestone') {
       if (e.stones > 0) { run.from = e.z; run.stones = e.stones; } // no use coming back here with an empty truck
       audio.bell();
-      ui.toast(`${Math.round((sim.track.yard0 - e.z) / 10) * 10} m to go`, e.stones === sim.total ? 'Every boulder still on board' : !e.stones ? 'With nothing in the bed' : `${e.stones} of ${sim.total} boulders on board`);
-    } else if (e.type === 'yard') { audio.bell(); ui.toast('पहुँच गए!', 'You made it. Now tip the load over the edge.'); }
+      ui.toast(`${Math.round((sim.track.yard0 - e.z) / 10) * 10} m to go`, e.stones === sim.total ? (sim.total === 1 ? `The ${sim.cargo.one} is still on board` : `Every ${sim.cargo.one} still on board`) : !e.stones ? 'With nothing in the bed' : `${e.stones} of ${sim.total} ${sim.cargo.many} on board`);
+    } else if (e.type === 'yard') { audio.bell(); ui.toast('Dump site', 'You made it. Now tip the load over the edge.'); }
     else if (e.type === 'fallen') {
       mode = 'fallen'; run.falls++; save.falls++; store();
       run.time += sim.time; run.damage += 6; slow = 0.32;
@@ -208,27 +293,40 @@ function events() {
 /** What to say at the bottom of the screen, if anything. Lessons come once, at the moment they are useful. */
 function coach(inp, dt) {
   const t = sim.truck, z = t.pos.z, seen = save.seen, k = (s) => `<kbd>${s}</kbd>`;
+  // first of all, a switch that is stopping the truck
+  nag = inp.throttle > 0.3 && (!sw.engine || sw.park) ? nag + dt : 0;
+  if (nag > 0.6) return sw.engine ? ui.hint(`The parking brake is on. ${k('X')} lets it off`, 'The parking brake is on. Press PARK') : ui.hint(`The engine is off. ${k('I')} starts it`, 'The engine is off. Press ENGINE');
   if (sim.atYard) {
-    if (sim.load.inBed + sim.load.chute + sim.load.yard === 0) return ui.hint('Nothing to tip. The clerk is not impressed.');
-    if (t.tilt > 0.1) return ui.hint(sim.load.inBed > 1 ? `Hold ${k('E')} until the bed is empty` : 'Done. Paper is being stamped.', sim.load.inBed > 1 ? 'Hold TIP UP until the bed is empty' : 'Done. Paper is being stamped.');
+    if (sim.load.inBed + sim.load.chute + sim.load.yard === 0) return ui.hint('Nothing to tip. The bed is empty.');
+    if (t.tilt > 0.1) return sim.load.inBed > (sim.total > 20 ? 1 : 0) ? ui.hint(`Hold ${k('E')} until the bed is empty`, 'Hold TIP UP until the bed is empty') : ui.hint('Done. Counting the load.');
+    if (sim.trailer) return sim.atLog ? ui.hint(`Trailer beside the log. Hold ${k('E')} to tip it over the edge`, 'Trailer beside the log. Hold TIP UP') : ui.hint('Drive along the log until the whole trailer is beside it, then stop');
     if (sim.atLog) return ui.hint(`Wheels on the log. Hold ${k('E')} to raise the bed`, 'Wheels on the log. Hold TIP UP');
     return ui.hint(`Swing towards the rock, then reverse with ${k('S')} until the back wheels touch the log`, 'Swing towards the rock, then hold BRAKE to reverse until the back wheels touch the log');
   }
-  if (sim.load.inBed === 0) return ui.hint(`The bed is empty. ${k('R')} goes back to when it was not`, 'The bed is empty. Pause, then "Back to last milestone"');
+  if (sim.load.inBed === 0) return ui.hint(`The bed is empty. ${k('R')} goes back to when it was not`, 'The bed is empty. Pause, then "Last milestone"');
   if (!seen.go) { if (z > run.from + 9) { seen.go = 1; store(); } return ui.hint(`${k('W')} or ${k('↑')} to drive, ${k('A')} ${k('D')} to steer. No rush.`, 'Hold GO to drive. Turn the wheel to steer.'); }
+  if (sim.trailer && !seen.tow) { if (z > run.from + 45) { seen.tow = 1; store(); } return ui.hint('A trailer cuts the corner. Swing wide before you turn in.'); }
   const goat = sim.goats.find((g) => g.state === 'graze' && g.z - z > 0 && g.z - z < 34);
   if (goat) return ui.hint(`Goats. Lean on the horn: ${k('H')}`, 'Goats. Lean on the horn.');
+  const tip = sim.cargo.id === 'stones' ? 'heap' : 'load-' + sim.cargo.id; // each load has one thing worth knowing
+  if (!seen[tip] && z > 14 && sim.startZ < 14) { if (z > 40) { seen[tip] = 1; store(); } return ui.hint(sim.cargo.tip); }
   if (!seen.stop && z > 30) { if (inp.brake) { seen.stop = 1; store(); } else if (Math.abs(t.speed) > 5) return ui.hint(`${k('S')} to brake. Hold it to reverse.`, 'BRAKE slows you down. Hold it to reverse.'); }
   const parked = sim.vehicles.find((v) => v.parked && v.trigger === undefined && v.ground.z - z > 0 && v.ground.z - z < 30);
-  if (parked && !seen.mirror && save.mirror) { if (parked.ground.z - z < 3) { seen.mirror = 1; store(); } return ui.hint('Squeeze past on the edge side. The mirror shows your outer wheels.'); }
+  if (parked && !seen.mirror && save.mirror) { if (parked.ground.z - z < 3) { seen.mirror = 1; store(); } return ui.hint('Squeeze past on the edge side. The mirrors show your back wheels.'); }
   if (!seen.view && z > 60 && !parked) { seen.viewT = (seen.viewT || 0) + dt; if (seen.viewT > 5) { seen.view = 1; store(); } return ui.hint(`${k('C')} changes the camera. Try the cabin.`, 'The camera button changes the view. Try the cabin.'); }
+  // a switch that would help just now
+  const once = (id, when, keys, touch) => { if (seen['try-' + id] || sw[id]) return false; if (when) { seen['at-' + id] = 1; ui.tray(true, 1500); ui.hint(keys, touch); return true; } if (seen['at-' + id]) { seen['try-' + id] = 1; store(); } return false; };
+  if (once('wipers', view.rig.view === 'cabin' && (sim.level.rain || view.theme.snow) && z < 45, `Can't see? ${k('N')} starts the wipers`, "Can't see? Press WIPERS")) return;
+  if (once('lock', sim.track.zoneSum('mud', z + 9, 8) > 0.3, `Mud ahead. ${k('T')} locks the back wheels together for more pull`, 'Mud ahead. DIFF LOCK gives more pull')) return;
+  if (once('retard', t.vel.y < -0.45 && t.speed > 4.5, `Steep hill down. ${k('V')} lets the engine do the braking`, 'Steep hill down. EXHAUST lets the engine do the braking')) return;
   idleT = (inp.throttle > 0.5 || inp.brake > 0.5) && Math.abs(t.speed) < 0.15 ? idleT + dt : 0;
-  if (idleT > 6) return ui.hint(`Stuck? ${k('R')} calls the crane back to the last milestone`, 'Stuck? Pause, then "Back to last milestone"');
+  if (idleT > 6) return ui.hint(`Stuck? ${k('R')} calls the crane back to the last milestone`, 'Stuck? Pause, then "Last milestone"');
   ui.hint(null);
 }
 
 function loop(now) {
   requestAnimationFrame(loop);
+  if (PHONE && now - last < 10) return; // a 120 Hz screen: every other picture is plenty, and the phone stays cool
   const ms = now - last, dt = Math.min(0.05, Math.max(0, ms / 1000));
   last = now;
   if (busy || !sim) return;
@@ -237,8 +335,10 @@ function loop(now) {
 }
 
 function step(dt) {
-  const inp = mode === 'drive' || mode === 'done' || mode === 'fallen' ? input.read() : { ...IDLE };
-  if (mode === 'done') Object.assign(inp, { throttle: 0, brake: 1, steer: 0, horn: false, tip: sim.truck.tilt > 0 ? 1 : 0 });
+  const hands = input.read(); // always: a gamepad has to work the menus too
+  const inp = mode === 'drive' || mode === 'done' || mode === 'fallen' ? hands : { ...IDLE };
+  if (mode === 'done') Object.assign(inp, { throttle: 0, brake: sim.truck.speed > 0.4 ? 1 : 0, hand: true, steer: 0, horn: false, tip: sim.truck.tilt > 0 ? 1 : 0 });
+  if (mode === 'drive') wire(inp, sw);
   if (mode !== 'pause') {
     if (mode === 'fallen') { // let the tumble play out before asking anything
       slow += (1 - slow) * Math.min(1, dt * 0.55);
@@ -247,29 +347,38 @@ function step(dt) {
       if (ui.name !== 'gone' && (fellT > 7 || (still > 0.7 && fellT > 2.4))) ui.gone(sim, run.from);
     }
     acc = Math.min(acc + dt * slow, DT * 4);
-    while (acc >= DT) { acc -= DT; sim.step(inp); view.snap(); if (sim.events.length) events(); if (busy) return; }
+    const began = performance.now();
+    while (acc >= DT) {
+      acc -= DT; sim.step(inp); view.snap(); if (sim.events.length) events(); if (busy) return;
+      if (PHONE && performance.now() - began > 18) acc %= DT; // too slow to catch up: run a touch slow rather than fall further behind every frame
+    }
   }
   const live = mode === 'drive', cabin = view.rig.view === 'cabin' && !view.rig.show, s = view.rig.view;
-  const box = ui.mirrorBox(live && save.mirror && (s === 'chase' || s === 'cabin') && !sim.atYard, sim.track.side);
-  view.update(acc / DT, mode === 'pause' ? 0 : dt * slow, { braking: inp.brake > 0.05 && sim.truck.gear > 0, mirror: !!box });
+  const boxes = ui.mirrorBoxes(live && save.mirror && (s === 'chase' || s === 'cabin') && !sim.atYard, sim.track.side);
+  dash.update(cabin && (live || mode === 'pause' || mode === 'done'), mode === 'pause' ? 0 : dt, sim, view.theme.night, { fall: view.theme.snow ? 0.8 : sim.level.rain || 0, snow: view.theme.snow, wipers: sw.wipers });
+  if (live) view.lights = sw.lights;
+  document.body.classList.toggle('incab', cabin && live);
+  view.update(acc / DT, mode === 'pause' ? 0 : dt * slow, { braking: inp.brake > 0.05 && sim.truck.gear > 0, mirror: !!boxes, hazard: live && sw.hazard });
   audio.setHorn(live && inp.horn);
-  audio.update(dt, mode === 'pause' ? null : sim, { theme: view.theme, inp, cabin, active: live || mode === 'fallen' });
-  if (live) { ui.frame(sim); coach(inp, dt); }
-  stage.render(box);
+  audio.update(dt, mode === 'pause' ? null : sim, { theme: view.theme, inp, cabin, active: live || mode === 'fallen', sw: live ? sw : null });
+  if (live) { ui.frame(sim); coach(inp, dt); ui.switches(sw, nag > 0.6 ? (sw.engine ? 'park' : 'engine') : ''); }
+  stage.render(boxes);
 }
 
 // ---- looking around with the mouse or a finger
 let grab = null;
-canvas.addEventListener('pointerdown', (e) => { audio.wake(); if (mode === 'fallen') act('yes'); grab = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointerdown', (e) => { audio.wake(); if (mode === 'fallen' && ui.name !== 'gone') act('yes'); grab = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener('pointermove', (e) => { if (!grab || grab.id !== e.pointerId || !view) return; view.rig.drag(e.clientX - grab.x, e.clientY - grab.y); grab.x = e.clientX; grab.y = e.clientY; });
 for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, () => (grab = null));
 addEventListener('pointerdown', () => audio.wake(), true);
 addEventListener('keydown', () => audio.wake(), true);
 addEventListener('resize', () => stage?.resize());
+const upright = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 600px)'); // the "turn your phone" screen is up
+upright.addEventListener('change', () => { if (upright.matches && mode === 'drive') act('pause'); });
 addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('visibilitychange', () => { audio.hold(document.hidden); if (document.hidden && mode === 'drive' && !window.__test) act('pause'); });
 
 // handles for the automatic play-test
-if (import.meta.env.DEV) window.__game = { get sim() { return sim; }, get view() { return view; }, get mode() { return mode; }, get stage() { return stage; }, get busy() { return busy; }, act, step, save, input, ui, audio, store };
+if (import.meta.env.DEV) window.__game = { get sim() { return sim; }, get view() { return view; }, get mode() { return mode; }, get stage() { return stage; }, get busy() { return busy; }, act, step, save, input, ui, audio, store, get sw() { return sw; } };
 
 boot().catch((e) => { console.error(e); document.getElementById('curtain-tip').textContent = 'This browser could not start the game. It needs WebGL 2.'; });

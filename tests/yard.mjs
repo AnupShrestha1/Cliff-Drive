@@ -6,7 +6,7 @@ import { LEVELS } from '../src/levels.js';
 await RAPIER.init();
 const which = process.argv[2] === undefined || process.argv[2] === 'all' ? LEVELS.map((_, i) => i) : [+process.argv[2]];
 for (const i of which) {
-  const sim = new Sim(RAPIER, { level: LEVELS[i], startZ: LEVELS[i].track.length - 58 }), bot = new Bot(sim, {});
+  const sim = new Sim(RAPIER, { level: LEVELS[i], truck: process.env.TRUCK, trailer: !!process.env.TRAILER, cargo: process.env.CARGO, startZ: LEVELS[i].track.length - 58 }), bot = new Bot(sim, {});
   let t = 0, done = null; const log = [];
   while (t < 70 && sim.state === 'drive') {
     const was = bot.phase; sim.step(bot.input()); t += DT;

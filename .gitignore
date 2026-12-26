@@ -1,8 +1,8 @@
 node_modules
 dist
 *.log
-codex-log.txt
+codex-log*.txt
 .claude/settings.local.json
-codex-report.md
+codex-report*.md
 *.blend1
 __pycache__

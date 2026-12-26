@@ -1,10 +1,15 @@
 import { Vector3, Quaternion, Matrix4 } from 'three';
 import { Track, YARD, VEHICLES } from './track.js';
-import { Truck, DIM } from './truck.js';
+import { Truck, Trailer } from './truck.js';
+import { truckById } from './trucks.js';
 import { rng, clamp, smooth } from './noise.js';
 import { prepare } from '../levels.js';
+import { cargoById, fullLoad, stack } from './cargo.js';
 
 export const DT = 1 / 60;
+const RESTS = new Map(); // how each load came to rest in its bed, so that a retry need not settle it all over again
+const BALLAST = 155; // kg for each boulder a full load would have had; a boulder is about 190
+const HEAP_GRIP = 0.4, HOP = 1.9;
 const v = () => new Vector3();
 const _a = v(), _b = v(), _c = v(), _q = new Quaternion(), _m = new Matrix4();
 const UP = new Vector3(0, 1, 0);
@@ -38,7 +43,7 @@ export function stonePoints(r, shape) {
 export class Sim {
   /**
    * @param R the Rapier module, already initialised
-   * @param opts { level, upgrades, startZ, stones, seed }
+   * @param opts { level, cargo, truck, trailer, upgrades, startZ, stones, total, seed }   stones: how many pieces of cargo are on board now; total: how many the trip began with
    */
   constructor(R, opts) {
     this.R = R;
@@ -55,7 +60,9 @@ export class Sim {
     this.state = 'drive'; // drive | fallen | done
     this.info = new Map(); // collider handle -> what it is
     this.buildGround();
-    this.stones = [];
+    this.cargo = cargoById(opts.cargo);
+    this.stones = []; // the cargo, whatever it is
+    this.spilt = []; // pieces of silly cargo on their way down
     this.slabs = [];
     this.planks = [];
     this.vehicles = [];
@@ -63,7 +70,8 @@ export class Sim {
     this.falls = [];
     this.loose = [];
     this.buildHazards();
-    this.truck = new Truck(R, world, opts.upgrades);
+    const spec = truckById(opts.truck), tow = opts.trailer && spec.trailer;
+    this.truck = new Truck(R, world, opts.upgrades, tow ? spec.tractor : spec);
     const start = opts.startZ ?? 4;
     this.startZ = start;
     const { p, q } = roadPose(this.track, 0, start);
@@ -71,19 +79,44 @@ export class Sim {
     this.truck.place(p, q);
     for (const c of Object.values(this.truck.parts)) this.info.set(c.handle, { kind: 'truck', part: c.tag });
     for (const b of this.truck.bed) this.info.set(b.c.handle, { kind: 'truck', part: 'bed' });
-    this.total = level.stones ?? 34;
-    this.addStones(opts.stones ?? this.total);
+    this.trailer = null;
+    if (tow) {
+      const t = (this.trailer = new Trailer(R, world, opts.upgrades, tow, this.truck, -this.track.side));
+      t.hitch(this.track, roadPose);
+      for (const c of [...Object.values(t.parts), ...t.bed.map((b) => b.c)]) this.info.set(c.handle, { kind: 'truck', part: c.tag, trailer: true });
+    }
+    this.carrier = this.trailer || this.truck; // whichever one has the boulders
+    this.wheels = this.trailer ? [...this.truck.wheels, ...this.trailer.wheels] : this.truck.wheels;
+    this.room = (tow || spec).load ?? 1;
+    this.total = fullLoad(level, this.cargo.id, this.room);
+    const aboard = opts.stones ?? this.total, key = [level.id, (tow || spec).model, this.cargo.id, opts.upgrades?.sides ?? 0].join(), rest = aboard <= this.total && RESTS.get(key), n = rest ? this.total : aboard;
+    if (this.cargo.id === 'stones') this.addStones(n); else this.addCargo(n);
+    if (rest) this.restore(rest, aboard);
     this.progress = start;
     this.passed = [];
     this.env = {
       mu: (z, q) => this.grip(z, q),
       drag: (z) => this.track.zoneSum('mud', z, 4) * 0.16 + this.track.zoneSum('stream', z, 2) * 0.05,
-      rayFilter: (c) => !this.info.get(c.handle)?.ghost,
+      rayFilter: (c) => {
+        const i = this.info.get(c.handle);
+        if (i?.kind === 'stone' && this.cargo.id !== 'stones') { i.pressed = true; return false; } // a sofa under the tyres is flattened; climbing it would flip the truck
+        return !i?.ghost && i?.kind !== 'truck';
+      },
     };
     // let the load settle before anyone is watching
-    const still = { throttle: 0, brake: 1, steer: 0, hand: true };
+    const still = { throttle: 0, brake: 0, steer: 0, hand: true, stop: true }; // not the brake pedal: held down at rest, it means reverse
     this.quiet = true;
-    for (let i = 0; i < 100; i++) this.step(still);
+    const brief = opts.quick || rest;
+    for (let i = 0; i < (rest ? 40 : 75); i++) { this.step(still); if (i === 24 || i === 49) this.reload(); } // any that rolled off the heap go back on top
+    for (let k = 0; k < (brief ? 0 : 7); k++) { this.reload(); for (let i = 0; i < 40; i++) this.step(still); if (!this.stones.some((s) => this.perched(s))) break; }
+    // then once more with the grip the load will have on the move, so that nothing slides off just because the truck pulled away
+    this.sift = true;
+    for (let k = 0; k < (rest ? 1 : opts.quick ? 0 : 6); k++) { for (let i = 0; i < 40; i++) this.step(still); if (!this.reload()) break; }
+    this.sift = false;
+    let late = 0;
+    for (const s of this.stones) { const t = s.body.translation(); s.inBed = this.carrier.inBed(_b.set(t.x, t.y, t.z)); if (!s.inBed) { this.putBack(s, late++); s.inBed = true; } } // a full load, every time
+    if (!brief && aboard === this.total) this.remember(key);
+    this.total = opts.total ?? this.stones.length;
     this.truck.damage = 0;
     this.truck.gear = 1;
     this.quiet = false;
@@ -216,43 +249,229 @@ export class Sim {
   }
 
   addStones(count) {
-    const { R, world, truck } = this;
-    const r2 = rng(99);
+    const { R, world, carrier: truck } = this;
+    const r2 = rng(99), B = truck.spec.bed, rows = Math.max(4, Math.floor((B.z1 - B.z0 - 1.34) / 1.2) + 1), per = rows * 3; // from headboard to tailgate
+    const first = +(B.z1 - 0.6).toFixed(3), gap = +((B.z1 - B.z0 - 1.34) / (rows - 1)).toFixed(3);
     for (let i = 0; i < count; i++) {
+      const heap = i >= count * 0.6, grip = heap ? HEAP_GRIP : 0.62; // the ones on top are smooth, and slide off if you throw the truck about
       const r = 0.33 + r2() * 0.12;
-      const layer = Math.floor(i / 12), row = Math.floor((i % 12) / 3), col = (i % 12) % 3;
-      truck.toWorld((col - 1) * 0.72 + (layer % 2) * 0.08, 1.35 + r + layer * 0.74, 0.7 - row * 1.22 - (layer % 2) * 0.12, _a);
-      const shape = i % STONE_SHAPES, pts = stonePoints(r, shape), m = 2300 * 0.52 * 4.19 * r * r * r;
+      const layer = Math.floor(i / per), row = Math.floor((i % per) / 3), col = (i % per) % 3, in_ = layer > 2 ? 0.62 : 1; // the heap narrows towards the top
+      truck.toWorld(((col - 1) * 0.72 + (layer % 2) * 0.08) * in_, B.y0 + r + layer * 0.74, first - row * gap - (layer % 2) * 0.12, _a);
+      const shape = i % STONE_SHAPES, pts = stonePoints(r, shape), m = 1450 * 0.52 * 4.19 * r * r * r; // light rubble: a full heap weighs what the springs were set up for
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(_a.x, _a.y, _a.z).setAngularDamping(0.5).setLinearDamping(0.02));
-      const c = world.createCollider((R.ColliderDesc.convexHull(pts) || R.ColliderDesc.ball(r)).setMass(m).setFriction(0.62).setRestitution(0.05), body);
-      const s = { kind: 'stone', body, c, r, shape, inBed: true, gone: false, tipped: false, landed: false, id: i };
+      const c = world.createCollider((R.ColliderDesc.convexHull(pts) || R.ColliderDesc.ball(r)).setMass(m).setFriction(grip).setRestitution(0.05), body);
+      const s = { kind: 'stone', body, c, r, shape, grip, heap, inBed: true, gone: false, tipped: false, landed: false, id: i };
       this.info.set(c.handle, s);
       this.stones.push(s);
     }
   }
 
+  /** Any load that is not boulders: packed in rows, or rolled in for the round ones. */
+  addCargo(count) {
+    const { R, world, carrier, cargo } = this, B = carrier.spec.bed, r2 = rng(41), flat = Math.round(this.total * 0.6);
+    let floor = 0;
+    if (cargo.deck) { // straw bales over the whole floor, so that the piano looks out over the sides
+      floor = B.y1 - B.y0 - cargo.deck;
+      const mid = (B.z0 + B.z1) / 2, half = (B.z1 - B.z0) / 2 - 0.02, h = this.trailer ? { x: carrier.drop * carrier.spec.hinge[0], y: carrier.spec.hinge[1], z: 0 } : { x: 0, y: carrier.spec.hinge[0], z: carrier.spec.hinge[1] };
+      const c = world.createCollider(R.ColliderDesc.cuboid(B.x - 0.02, floor / 2, half).setTranslation(0, B.y0 + floor / 2, mid).setDensity(0).setFriction(0.5).setCollisionGroups(0x0001ffff), carrier.body);
+      carrier.bed.push({ tag: 'deck', c, at: v().set(-h.x, B.y0 + floor / 2 - h.y, mid - h.z), hy: floor / 2 });
+      this.info.set(c.handle, { kind: 'truck', part: 'bed' });
+      this.deck = { c, h: [B.x - 0.02, floor / 2, half] };
+    }
+    // Sofas weigh a quarter of what boulders do, and on springs meant for boulders a light truck tips into every hole.
+    // So there is ballast in the bed, touching nothing, that makes up most of the difference.
+    const short = BALLAST * fullLoad(this.level, 'stones', this.room) - cargo.mass * count;
+    if (short > 0) world.createCollider(R.ColliderDesc.cuboid(B.x, 0.4, (B.z1 - B.z0) / 2).setTranslation(0, B.y0 + 0.4, (B.z0 + B.z1) / 2).setMass(short).setCollisionGroups(0), carrier.body);
+    const spots = cargo.ball ? null : stack(cargo, count, B, floor), yaw = new Quaternion();
+    for (let i = 0; i < count; i++) {
+      const heap = i >= flat, r = cargo.ball ? cargo.size[0] + r2() * (cargo.size[1] - cargo.size[0]) : Math.max(...cargo.size), grip = cargo.grip[heap ? 1 : 0];
+      let turn = 0;
+      if (cargo.ball) {
+        const rows = Math.floor((B.z1 - B.z0 - 0.1) / 0.75), per = rows * 3, layer = Math.floor(i / per), row = Math.floor((i % per) / 3), col = (i % per) % 3;
+        carrier.toWorld((col - 1) * 0.7 * (layer > 2 ? 0.55 : 1) + (layer % 2) * 0.06, B.y0 + 0.37 + layer * 0.64, B.z1 - 0.4 - row * 0.75 - (layer % 2) * 0.1, _a);
+      } else {
+        const s = spots[i];
+        carrier.toWorld(s.x, B.y0 + s.y, s.z, _a);
+        turn = cargo.id === 'goats' ? (r2() < 0.5 ? Math.PI : 0) + (r2() - 0.5) * 0.3 : cargo.id === 'sofas' ? Math.PI * (i % 2) + (r2() - 0.5) * 0.05 : 0;
+      }
+      const d = R.RigidBodyDesc.dynamic().setTranslation(_a.x, _a.y, _a.z).setAngularDamping(0.5).setLinearDamping(0.02);
+      _q.setFromAxisAngle(UP, turn);
+      if (cargo.upright) { _b.set(0, 0, 1).applyQuaternion(carrier.quat); yaw.setFromAxisAngle(UP, Math.atan2(_b.x, _b.z) + turn); d.enabledRotations(false, true, false); } else yaw.copy(carrier.quat).multiply(_q);
+      if (cargo.ball) yaw.setFromAxisAngle(_b.set(r2() - 0.5, r2() - 0.5, r2() - 0.5).normalize(), r2() * 6);
+      const body = world.createRigidBody(d.setRotation(yaw));
+      const [hx, hy, hz] = cargo.size, e = 0.05, shape = cargo.ball ? R.ColliderDesc.ball(r) : R.ColliderDesc.roundCuboid(hx - e, hy - e, hz - e, e);
+      const c = world.createCollider(shape.setMass(cargo.mass * (cargo.ball ? (r / 0.33) ** 3 : 1)).setFriction(grip).setRestitution(0.05), body);
+      const s = { kind: 'stone', body, c, r, shape: 0, grip, heap: heap || count === 1, inBed: true, gone: false, tipped: false, landed: false, id: i, turn };
+      this.info.set(c.handle, s);
+      this.stones.push(s);
+    }
+  }
+
+  /** Every bump makes the heap hop. */
+  jiggle() {
+    const y = this.carrier.vel.y, kick = y - (this.wasY ?? y);
+    this.wasY = y;
+    this.hopT = (this.hopT || 0) - DT;
+    if (kick < 0.05 || this.hopT > 0 || this.carrier.tilt > 0.02 || Math.abs(this.truck.speed) < 1) return; // standing still, the hops would only feed each other
+    this.hopT = 0.35;
+    const side = this.rand() - 0.5;
+    for (const s of this.stones) {
+      if (!s.heap || !s.inBed || !s.body || this.rand() < 0.35) continue;
+      const l = s.body.linvel();
+      s.body.setLinvel({ x: l.x + side * HOP * 0.8 + (this.rand() - 0.5) * 0.6, y: l.y + Math.min(1, 0.25 + kick * 5) * HOP * this.cargo.hop * (0.6 + this.rand() * 0.6), z: l.z + (this.rand() - 0.5) * 0.5 }, true);
+    }
+    this.emit('hop', { kick });
+  }
+
+  /** Over the side it goes: a hop, a tumble, and from now on it bounces like a rubber ball. */
+  toss(s, t) {
+    if (this.cargo.id !== 'stones') return this.drop(s, t);
+    const l = s.body.linvel();
+    s.c.setRestitution(0.62); s.c.setRestitutionCombineRule(this.R.CoefficientCombineRule.Max);
+    s.body.setLinvel({ x: l.x, y: Math.max(l.y, 0) + 1.7 + this.rand() * 1.2, z: l.z }, true);
+    s.body.setAngvel({ x: (this.rand() - 0.5) * 16, y: (this.rand() - 0.5) * 8, z: (this.rand() - 0.5) * 16 }, true);
+    s.bounces = 6;
+    this.emit('spill', { x: t.x, y: t.y, z: t.z });
+  }
+  /** Says so each time a spilled stone hits the ground and comes back up. */
+  bounce(s, t) {
+    const y = s.body.linvel().y;
+    if (s.vy < -1.6 && y > 0.4) { s.bounces--; this.emit('bonk', { x: t.x, y: t.y, z: t.z, v: -s.vy }); }
+    s.vy = y;
+  }
+
+  // ---------------------------------------------------------------- silly cargo, falling
+  /** Watermelons burst, goats land on their feet or open a parachute, sofas go sledging and the piano plays its last chord. */
+  drop(s, t, tipped = false) {
+    const { id } = this.cargo, { R } = this, l = s.body.linvel(), r = () => this.rand() - 0.5;
+    if (s.air || this.quiet) return; // whatever rolls off while loading is put back
+    s.air = this.time || 0.001; s.vy = l.y;
+    this.spilt.push(s);
+    if (id === 'goats') { s.c.setCollisionGroups(0x0002fffe); s.ghost = true; } // no goat ever ends up under a wheel
+    if (id === 'sofas') { s.c.setFriction(0.03); s.c.setFrictionCombineRule(R.CoefficientCombineRule.Min); s.c.setRestitution(0.35); s.c.setRestitutionCombineRule(R.CoefficientCombineRule.Max); }
+    if (tipped) return;
+    const up = { melons: 1.4, goats: 2.6, sofas: 1.5, piano: 1.2 }[id], spin = { melons: 9, goats: 0, sofas: 2, piano: 2.5 }[id];
+    s.body.setLinvel({ x: l.x, y: Math.max(l.y, 0) + up + this.rand(), z: l.z * (id === 'sofas' ? 1.25 : 1) }, true);
+    s.body.setAngvel({ x: r() * spin, y: r() * (id === 'sofas' ? 9 : spin), z: r() * spin }, true);
+    this.emit('spill', { x: t.x, y: t.y, z: t.z, s });
+  }
+  stepSpilt() {
+    const { track } = this, { id } = this.cargo;
+    this.spilt = this.spilt.filter((s) => {
+      if (!s.body) return false;
+      const t = s.body.translation(), l = s.body.linvel(), hit = s.vy < -1.4 && l.y - s.vy > 1.1, v = -s.vy, at = { x: t.x, y: t.y, z: t.z, v, s };
+      s.vy = l.y;
+      if (this.time - s.air > 30 && !s.landed && id !== 'sofas') { this.retire(s); return false; }
+      if (id === 'melons') { if (hit) { this.emit('splat', at); this.retire(s); return false; } }
+      else if (id === 'goats') {
+        const u = track.uAt(t.x, t.z), off = u < -track.edge(t.z) - 0.2 || t.y < track.hy(t.z) - 2;
+        if (off && !s.chute && l.y < -2) { s.chute = true; s.body.setGravityScale(0.16, true); s.body.setLinearDamping(0.9); s.body.setLinvel({ x: l.x * 0.5 - track.side * (1.2 + this.rand() * 1.6), y: l.y * 0.4, z: l.z * 0.5 + this.rand() - 0.5 }, true); this.emit('chute-open', at); }
+        if (!off && !s.landed && (hit || (Math.abs(l.y) < 0.25 && this.time - s.air > 0.7))) { this.trot(s, t, u); return false; }
+      } else if (id === 'sofas') { if (hit) this.emit('thud', at); }
+      else if (hit) { if (v > 3.2) { this.emit('smash', at); this.retire(s); return false; } this.emit('thud', at); }
+      if (t.y < track.hy(clamp(t.z, 0, track.length)) - 90) { this.retire(s); return false; }
+      return true;
+    });
+  }
+  /** Feet on the road: it shakes itself, and trots up the mountain like the ones that live here. */
+  trot(s, t, u) {
+    const g = { kind: 'goat', body: null, c: null, u, z: t.z, p: v().set(t.x, t.y, t.z), state: 'run', t: this.rand() * 5, dir: this.track.side > 0 ? 1.2 : -1.2, delay: 0, quit: true, id: s.id };
+    this.retire(s);
+    this.goats.push(g);
+    this.emit('trot', { g });
+  }
+  /** Goats get restless, and more so the faster you go. Now and then one sees something nice over the side. */
+  fidget() {
+    if (this.cargo.id !== 'goats' || this.carrier.tilt > 0.02) return;
+    const v = Math.abs(this.truck.speed);
+    this.itch = (this.itch ?? 6) - DT * Math.min(1.6, (v / 6) ** 2);
+    if (this.itch > 0) return;
+    this.itch = 1.3 + this.rand() * 2.6;
+    const up = this.stones.filter((s) => s.heap && s.inBed && s.body);
+    if (!up.length) return;
+    const s = up[Math.floor(this.rand() * up.length)], l = s.body.linvel(), side = this.rand() < 0.5 ? -1 : 1;
+    _a.set(side * (0.8 + this.rand() * 1.3), 0, 0).applyQuaternion(this.carrier.quat);
+    s.body.setLinvel({ x: l.x + _a.x, y: l.y + 2.3 + this.rand() * 0.9, z: l.z + _a.z }, true);
+    this.emit('jump', { n: 1 });
+  }
+  /** Nobody told the goats about the horn. */
+  startle() {
+    if (this.cargo.id !== 'goats' || this.time < (this.calm || 0) || this.quiet) return;
+    this.calm = this.time + 1.1;
+    let n = 0;
+    for (const s of this.stones) if (s.inBed && s.body && this.rand() < 0.75) { const l = s.body.linvel(); s.body.setLinvel({ x: l.x + (this.rand() - 0.5) * 0.7, y: l.y + 1.5 + this.rand() * 1.1, z: l.z + (this.rand() - 0.5) * 0.5 }, true); n++; }
+    if (n) this.emit('jump', { n });
+  }
+
+  /** Out of the bed, or balanced on a side board where it would roll off before the truck even moves. */
+  perched(s) {
+    const { carrier } = this, B = carrier.spec.bed, t = s.body.translation();
+    if (!carrier.inBed(_b.set(t.x, t.y, t.z))) return true;
+    carrier.toLocal(_b, _c);
+    return _c.y > carrier.sideTop - 0.05 && (Math.abs(_c.x) > B.x - 0.28 || _c.z < B.z0 + 0.25);
+  }
+
+  /** Notes where every piece of a full, settled load lies in the bed. */
+  remember(key) {
+    const { carrier } = this, back = carrier.quat.clone().invert();
+    if (RESTS.size > 11) RESTS.delete(RESTS.keys().next().value);
+    RESTS.set(key, this.stones.map((s) => { const t = s.body.translation(), r = s.body.rotation(); return { p: carrier.toLocal(_b.set(t.x, t.y, t.z), v()), q: back.clone().multiply(_q.set(r.x, r.y, r.z, r.w)) }; }));
+  }
+
+  /** Puts a load back the way it once lay. If some of it has been lost since, the top of the heap is what is missing. */
+  restore(rest, aboard) {
+    const { carrier } = this, low = rest.map((_, i) => i).sort((a, b) => rest[a].p.y - rest[b].p.y), keep = new Set(low.slice(0, aboard));
+    for (const [i, s] of this.stones.entries()) {
+      if (!keep.has(i)) { this.retire(s); continue; }
+      const { p, q } = rest[i];
+      s.body.setTranslation(carrier.toWorld(p.x, p.y, p.z, _a), true);
+      if (!this.cargo.upright) s.body.setRotation(_q.copy(carrier.quat).multiply(q), true);
+    }
+    this.stones = this.stones.filter((s) => s.body);
+  }
+
+  reload() {
+    let n = 0;
+    for (const s of this.stones) if (this.perched(s)) this.putBack(s, n++);
+    return n;
+  }
+  putBack(s, n) {
+    const { carrier } = this, B = carrier.spec.bed;
+    carrier.toWorld((n % 2 - 0.5) * 0.5, carrier.sideTop + 0.9 + Math.floor(n / 6) * 0.8, B.z0 + (B.z1 - B.z0) * (0.3 + 0.2 * (Math.floor(n / 2) % 3)), _a);
+    if (this.cargo.size && !this.cargo.ball) { // boxes go back level and facing the right way, on top of the pile
+      const [hx, hy, hz] = this.cargo.size, room = Math.max(0, (B.z1 - B.z0) / 2 - hz - 0.1), high = this.stones.reduce((h, q) => { if (q === s || !q.inBed || !q.body) return h; const t = q.body.translation(); return Math.max(h, carrier.toLocal(_b.set(t.x, t.y, t.z), _c).y); }, B.y0 + (this.deck ? this.deck.h[1] * 2 : 0) - hy);
+      carrier.toWorld(0, high + hy * 2 + 0.05, (B.z0 + B.z1) / 2 + room * [0, 0.5, -0.5][n % 3], _a);
+      if (!this.cargo.upright) s.body.setRotation(_q.setFromAxisAngle(UP, s.turn).premultiply(carrier.quat), true);
+    }
+    s.body.setTranslation(_a, true); s.body.setLinvel({ x: 0, y: -1, z: 0 }, true); s.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  }
+
   countStones() {
-    let inBed = 0, chute = 0, yard = 0, lost = 0;
-    const { track, truck } = this;
+    let inBed = 0, chute = 0, yard = 0, lost = 0, back = 0;
+    const { track, carrier } = this;
+    if (this.quiet) this.z0 = this.truck.pos.z; else if (Math.abs(this.truck.pos.z - this.z0) > 1.5) this.away = true;
     for (const s of this.stones) {
       if (s.landed) { chute++; continue; }
       if (s.gone) { lost++; continue; }
       const t = s.body.translation();
       _b.set(t.x, t.y, t.z);
       const was = s.inBed;
-      s.inBed = truck.inBed(_b);
+      s.inBed = carrier.inBed(_b);
+      if (!s.inBed && was && !this.away && !this.quiet && carrier.tilt < 0.02) { this.putBack(s, back++); s.inBed = true; } // nothing is lost before the truck has pulled away
       if (s.inBed) { inBed++; continue; }
       const u = track.uAt(t.x, t.z), inChute = t.z > this.chute.z0 - 1.5 && t.z < this.chute.z1 + 1.5;
       if (inChute && u < this.chute.u - 0.1) {
         s.landed = true;
         chute++;
         this.emit('chute', { n: chute, x: t.x, y: t.y, z: t.z });
+        if (this.cargo.id !== 'stones') this.drop(s, t, true);
       } else if (t.z > track.yard0 - 2) yard++;
       else {
         lost++;
-        if (was) this.emit('spill', { x: t.x, y: t.y, z: t.z });
+        if (was) this.toss(s, t);
+        else if (s.bounces > 0) this.bounce(s, t);
       }
-      if (t.y < track.hy(t.z) - 70) this.retire(s);
+      if (!this.quiet && t.y < track.hy(t.z) - 70) this.retire(s);
     }
     this.load = { inBed, chute, yard, lost: lost + (this.total - this.stones.length) };
   }
@@ -264,18 +483,20 @@ export class Sim {
     s.body = null;
   }
 
-  honk() { this.horn = 0.5; }
+  honk() { this.horn = 0.5; this.startle(); }
 
   moveOncoming(o, dt) {
     const { track, truck } = this;
     if (!o.live && truck && truck.pos.z > o.trigger) { o.live = true; this.emit('oncoming', { v: o }); }
     if (o.live && !o.parked) {
-      const gap = o.z - o.h[2] - (truck.pos.z + 3.95), left = o.z - o.bay;
+      const gap = o.z - o.h[2] - (truck.pos.z + truck.spec.front), left = o.z - o.bay;
       let want = Math.min(8.5, Math.sqrt(Math.max(0, left) * 3) + 0.2);
       // it can slip by into its bay as long as you are out by the edge
-      const mine = track.uAt(truck.pos.x, truck.pos.z), his = track.uAt(o.ground.x, o.ground.z);
+      let mine = track.uAt(truck.pos.x, truck.pos.z);
+      if (this.trailer) for (const w of [0, 1]) { const p = this.trailer.toWorld(0, 0, w * this.trailer.spec.back, _b); mine = Math.max(mine, track.uAt(p.x, p.z)); }
+      const his = track.uAt(o.ground.x, o.ground.z);
       const clear = Math.min(his, track.halfWall(o.bay) - o.h[0] - 0.3) - o.h[0] - (mine + 1.25);
-      if (gap < 6 && gap > -14 && !(clear > 0.2 && o.z < o.bay + 12)) want = 0;
+      if (gap < 6 && gap > -14 - (this.trailer ? 6 : 0) && !(clear > 0.2 && o.z < o.bay + 12)) want = 0;
       o.speed += clamp(want - o.speed, -7 * dt, 2.6 * dt);
       o.z -= o.speed * dt;
       if (left < 0.1) { o.parked = true; o.speed = 0; this.emit('waved', { v: o }); }
@@ -344,11 +565,12 @@ export class Sim {
 
   /** Weak ground: slabs and planks remember how long a heavy wheel has sat on them. */
   stepWeak() {
-    for (const q of this.truck.wheels) {
+    const share = this.trailer ? 0.6 : 1; // the same slab has to put up with twice the wheels
+    for (const q of this.wheels) {
       if (!q.contact || !q.other) continue;
       const s = this.info.get(q.other.handle);
       if (!s || s.state === undefined || s.state > 1 || (s.kind === 'plank' && !s.weak)) continue;
-      s.stress += (q.load / 26000) * DT;
+      s.stress += (q.load / 26000) * DT * share;
       const limit = s.kind === 'slab' ? this.level.slabTime ?? 1.15 : 0.12;
       if (s.state === 0 && s.stress > limit * 0.25) { s.state = 1; this.emit('crack', { s }); }
       if (s.stress > limit) s.dropAt = s.dropAt ?? this.time + (s.kind === 'plank' ? 0.25 : 0);
@@ -367,36 +589,37 @@ export class Sim {
     }
   }
 
-  /** A boulder wedged under the truck cracks up rather than leaving you beached on it. */
+  /** A boulder wedged under the truck cracks up rather than leaving you beached on it. So does one that fell out of the bed. */
   stepWedged() {
-    for (const s of this.loose) {
-      if (s.kind !== 'boulder' || !s.body) continue;
+    for (const s of [...this.loose, ...this.stones]) {
+      if (!s.body || (s.kind !== 'boulder' && (s.kind !== 'stone' || s.inBed || s.landed || this.atYard))) continue;
       const t = s.body.translation();
-      if (t.y < this.track.hy(t.z) - 60) { this.info.delete(s.c.handle); this.world.removeRigidBody(s.body); s.body = null; continue; }
+      if (t.y < this.track.hy(t.z) - 60) { this.retire(s); continue; }
       this.truck.toLocal(_a.set(t.x, t.y, t.z), _b);
-      const under = Math.abs(_b.x) < 1.35 && Math.abs(_b.z) < 4.3 && _b.y < 1;
-      s.wedged = under ? (s.wedged || 0) + DT : 0;
-      if (s.wedged > 0.9) {
+      let under = Math.abs(_b.x) < 1.35 && _b.z < this.truck.spec.front + 0.35 && _b.z > -4.3 && _b.y < 1;
+      if (this.trailer && !under) { this.trailer.toLocal(_a, _b); under = Math.abs(_b.x) < 1.35 && _b.z < 0 && _b.z > this.trailer.spec.back - 0.3 && _b.y < 1; }
+      const ridden = under && this.wheels.some((w) => w.on && w.other?.handle === s.c.handle); // a wheel up on a rock tips a tall load over, so the rock gives way first
+      s.wedged = under || s.pressed ? (s.wedged || 0) + (s.pressed ? DT * 6 : ridden ? DT * 5 : DT) : 0;
+      s.pressed = false;
+      if (s.wedged > 0.9 && !s.ghost) {
         this.emit('crumble', { x: t.x, y: t.y, z: t.z, r: s.r });
-        this.info.delete(s.c.handle);
-        this.world.removeRigidBody(s.body);
-        s.body = null;
+        this.retire(s);
       }
     }
   }
 
   /** Knocks a wheel, mirror or bumper loose and lets it tumble on its own. */
-  detach(name, local, half, spin = 4) {
+  detach(name, local, half, spin = 4, truck = this.truck) {
     if (!this.torn) this.torn = new Set();
     if (this.torn.has(name)) return;
     this.torn.add(name);
-    const { R, world, truck } = this;
+    const { R, world } = this;
     truck.toWorld(local.x, local.y, local.z, _a);
     const l = truck.body.velocityAtPoint(_a);
     const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(_a.x, _a.y, _a.z).setRotation(truck.quat)
       .setLinvel(l.x + (this.rand() - 0.5) * 3, l.y + this.rand() * 3, l.z + (this.rand() - 0.5) * 3).setAngvel({ x: (this.rand() - 0.5) * spin, y: (this.rand() - 0.5) * spin, z: (this.rand() - 0.5) * spin }));
     const isWheel = name.startsWith('Wheel');
-    const desc = isWheel ? R.ColliderDesc.cylinder(half.x, DIM.R).setRotation({ x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 }) : R.ColliderDesc.cuboid(half.x, half.y, half.z);
+    const desc = isWheel ? R.ColliderDesc.cylinder(half.x, truck.spec.R).setRotation({ x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 }) : R.ColliderDesc.cuboid(half.x, half.y, half.z);
     const c = world.createCollider(desc.setMass(isWheel ? 260 : 40).setFriction(0.6).setRestitution(0.35), body);
     const s = { kind: 'part', name, body, c, at: { x: local.x, y: local.y, z: local.z } };
     this.info.set(c.handle, { ...s, ghost: true });
@@ -405,12 +628,12 @@ export class Sim {
   }
 
   hits() {
-    const { truck, world } = this;
+    const { world } = this;
     this.queue.drainContactForceEvents((e) => {
       const a = this.info.get(e.collider1()), b = this.info.get(e.collider2());
       const mine = a?.kind === 'truck' ? a : b?.kind === 'truck' ? b : null, other = mine === a ? b : a;
       if (!mine || !other || other.kind === 'stone' || other.kind === 'part' || other.kind === 'truck') return;
-      const dv = (e.totalForceMagnitude() * DT) / 14000;
+      const truck = mine.trailer ? this.trailer : this.truck, dv = (e.totalForceMagnitude() * DT) / 14000;
       if (dv < 0.35) return;
       let hitAt = null;
       world.contactPair(world.getCollider(e.collider1()), world.getCollider(e.collider2()), (m) => {
@@ -421,20 +644,23 @@ export class Sim {
       if (!hitAt) hitAt = truck.toWorld(0, 1.4, 0, v());
       const local = truck.toLocal(hitAt, v());
       if (dir.dot(_c.copy(truck.toWorld(0, 1.4, 0, _b)).sub(hitAt)) < 0) dir.negate();
-      truck.damage = Math.min(100, truck.damage + (dv - 0.35) * 7);
-      this.emit('hit', { dv, part: mine.part, other: other.kind, p: hitAt, local, dir });
+      this.truck.damage = Math.min(100, this.truck.damage + (dv - 0.35) * 7);
+      this.emit('hit', { dv, part: mine.part, trailer: !!mine.trailer, other: other.kind, p: hitAt, local, dir });
       if (this.quiet) return;
-      if (dv > 1.3) {
-        if (local.z > 3.2) this.detach('Bumper', { x: 0, y: 0.7, z: 3.95 }, { x: 1.2, y: 0.18, z: 0.12 });
-        if (local.z > 1.5 && local.x > 0.7) this.detach('Mirror_L', { x: 1.5, y: 2.1, z: 3.7 }, { x: 0.12, y: 0.25, z: 0.06 }, 14);
-        if (local.z > 1.5 && local.x < -0.7) this.detach('Mirror_R', { x: -1.5, y: 2.1, z: 3.7 }, { x: 0.12, y: 0.25, z: 0.06 }, 14);
+      if (dv > 1.3 && !mine.trailer) {
+        const { front, mirror: [mx, my, mz], door: [, , dz] } = truck.spec, cab = local.z > dz - 1.4;
+        if (local.z > front - 0.75) this.detach('Bumper', { x: 0, y: 0.7, z: front }, { x: 1.2, y: 0.18, z: 0.12 });
+        if (cab && local.x > 0.7) this.detach('Mirror_L', { x: mx, y: my, z: mz }, { x: 0.12, y: 0.25, z: 0.06 }, 14);
+        if (cab && local.x < -0.7) this.detach('Mirror_R', { x: -mx, y: my, z: mz }, { x: 0.12, y: 0.25, z: 0.06 }, 14);
       }
       if (dv > 2.6 && this.state === 'fallen') {
         let best = null, bd = 2.2;
+        const [dx, dy, dz] = this.truck.spec.door;
         for (const q of truck.wheels) { const dd = Math.hypot(q.x - local.x, 0.52 - local.y, q.z - local.z); if (q.on && dd < bd) { bd = dd; best = q; } }
-        if (best) { best.on = false; this.detach('Wheel_' + best.name, { x: best.x, y: best.yc, z: best.z }, { x: best.w + 0.03 }); }
-        else if (local.x > 0) this.detach('Door_L', { x: 1.24, y: 1.8, z: 2.9 }, { x: 0.05, y: 0.6, z: 0.45 });
-        else this.detach('Door_R', { x: -1.24, y: 1.8, z: 2.9 }, { x: 0.05, y: 0.6, z: 0.45 });
+        if (best) { best.on = false; this.detach('Wheel_' + best.name, { x: best.x, y: best.yc, z: best.z }, { x: best.w + 0.03 }, 4, truck); }
+        else if (mine.trailer) return;
+        else if (local.x > 0) this.detach('Door_L', { x: dx, y: dy, z: dz }, { x: 0.05, y: 0.6, z: 0.45 });
+        else this.detach('Door_R', { x: -dx, y: dy, z: dz }, { x: 0.05, y: 0.6, z: 0.45 });
       }
     });
   }
@@ -444,33 +670,48 @@ export class Sim {
     this.time += DT;
     this.horn = Math.max(0, (this.horn || 0) - DT);
     if (input.horn) this.honk();
-    truck.setTilt(this.state === 'drive' ? input.tip || 0 : 0, DT);
-    const slick = truck.tilt > 0.3;
+    const { trailer } = this;
+    this.carrier.setTilt(this.state === 'drive' ? input.tip || 0 : 0, DT);
+    if (trailer) truck.tilt = trailer.tilt; // so the tractor holds its brakes while the trailer tips
+    // smooth heap stones slide only while the truck is on the move: standing still never costs you any
+    const slick = truck.tilt > 0.3 ? 2 : this.quiet || Math.abs(truck.speed) < 0.4 ? (this.sift ? 1 : 0) : 1;
     if (slick !== this.slick) { // wet clay lining: stones let go of the bed once it is steep
       this.slick = slick;
-      for (const s of this.stones) if (s.body) s.c.setFriction(slick ? 0.12 : 0.62);
+      for (const s of this.stones) if (s.body) { s.c.setFriction([1, s.grip, 0.12][slick]); s.body.setAngularDamping(slick === 1 ? this.cargo.roll ?? 0.5 : slick ? 0.5 : 12); }
     }
     const dead = this.state === 'fallen';
     truck.dead = dead;
     this.atLog = false;
-    if (this.atYard && truck.speed < 0.3) {
-      for (const w of [4, 5]) {
+    if (trailer) this.atLog = !!this.atYard && this.alongside();
+    else if (this.atYard && truck.speed < 0.3) {
+      for (const w of [truck.wheels.length - 2, truck.wheels.length - 1]) { // the last axle
         truck.toWorld(truck.wheels[w].x, 0, truck.wheels[w].z, _a);
         const vel = truck.body.velocityAtPoint(_a);
         if (track.uAt(_a.x, _a.z) < this.chute.u + 0.74 && -track.side * vel.x > -0.05) this.atLog = true;
       }
     }
-    truck.step(dead ? { throttle: 0, brake: 0, steer: 0 } : this.atLog ? { ...input, stop: true } : input, DT, this.env);
+    truck.step(dead ? { throttle: 0, brake: 0, steer: 0 } : this.atLog && !trailer ? { ...input, stop: true } : input, DT, this.env);
+    if (trailer) { trailer.dead = dead; trailer.step(DT, this.env); }
     for (const o of this.vehicles) if (o.trigger !== undefined) this.moveOncoming(o, DT);
     if (this.goats.length) this.stepGoats(DT);
     if (this.falls.length && !this.quiet) this.stepFalls();
     this.stepWeak();
-    if (this.loose.length) this.stepWedged();
+    if (!this.quiet && (this.loose.length || this.load?.lost)) this.stepWedged(); // not while loading: anything that rolls off is put back
     world.step(this.queue);
     this.hits();
     truck.sync();
+    if (trailer) trailer.sync();
+    if (!this.quiet) { this.jiggle(); this.fidget(); }
+    if (this.spilt.length) this.stepSpilt();
     if (Math.round(this.time / DT) % 5 === 0) this.countStones();
     if (!this.quiet) this.judge();
+  }
+
+  /** Parked with the whole trailer beside the log, close enough for the load to clear the edge. */
+  alongside() {
+    const { trailer: t, track, chute } = this, B = t.spec.bed;
+    if (Math.abs(this.truck.speed) > 0.5) return false;
+    return [B.z0, B.z1].every((z) => { const p = t.toWorld(t.drop * 1.2, 0, z, _a), u = track.uAt(p.x, p.z); return p.z > chute.z0 - 1 && p.z < chute.z1 + 1 && u < chute.u + 1.3; });
   }
 
   judge() {
@@ -478,18 +719,24 @@ export class Sim {
     const z = clamp(truck.pos.z, 0, track.length), u = track.uAt(truck.pos.x, z);
     this.u = u;
     if (this.state === 'drive') {
-      if (z > this.progress && truck.grounded > 2) this.progress = z;
-      for (const m of this.level.milestones || []) if (truck.pos.z > m && truck.grounded > 3 && !this.passed.includes(m)) {
+      if (z > this.progress && truck.grounded > truck.wheels.length / 3) this.progress = z;
+      for (const m of this.level.milestones || []) if (truck.pos.z > m && truck.grounded > truck.wheels.length / 2 && !this.passed.includes(m)) {
         this.passed.push(m);
         if (m > this.startZ + 1) this.emit('milestone', { z: m, stones: this.load.inBed });
       }
       _a.set(0, 1, 0).applyQuaternion(truck.quat);
-      const below = track.hy(z) - truck.pos.y;
-      this.over = _a.y < 0.25 ? (this.over || 0) + DT : 0;
+      let below = track.hy(z) - truck.pos.y, up = _a.y;
+      if (this.trailer) { // the trailer can go over first and take the rest with it
+        const t = this.trailer, p = t.toWorld(0, 0, t.spec.rear, _b);
+        up = Math.min(up, _a.set(0, 1, 0).applyQuaternion(t.quat).y);
+        below = Math.max(below, track.hy(clamp(p.z, 0, track.length)) - p.y);
+      }
+      this.over = up < 0.25 ? (this.over || 0) + DT : 0;
       if (below > 5 || this.over > 1.6) {
         this.state = 'fallen';
         this.fellAt = this.time;
         truck.body.setSoftCcdPrediction(0.6);
+        this.trailer?.body.setSoftCcdPrediction(0.6);
         this.emit('fallen', { over: this.over > 1.6 && below < 5 });
       }
       const inYard = truck.pos.z > track.yard0 + 2;
@@ -497,7 +744,7 @@ export class Sim {
       const { inBed, chute, yard } = this.load, nothing = inBed + chute + yard === 0; // turning up with an empty truck ends the trip too
       if (inYard && (nothing || (truck.tilt > 0.3 && inBed <= 1 && chute + yard > 0))) {
         this.empty = (this.empty || 0) + DT;
-        if (this.empty > 1.6) this.finish();
+        if (this.empty > (inBed && this.cargo.id !== 'stones' ? 7 : 1.6)) this.finish(); // a last boulder hardly matters; wait for a last sofa
       } else this.empty = 0;
     }
   }

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { rng, noise2, noise1, fbm2, ridged3, smooth, clamp, lerp } from '../sim/noise.js';
 import { A } from './assets.js';
+import { PHONE } from '../device.js';
+import { sliceSheet, scatterMeshes, hideFar } from './chunks.js';
 
 /** Ground material: rock, dirt and grass blended per vertex and projected from the sides, so cliffs never look stretched. */
 export function groundMaterial(theme, low) {
@@ -26,14 +28,14 @@ export function groundMaterial(theme, low) {
       ${low ? '' : `if (kz > .01) { rk = mix(rk, texture2D(tRock, uz).rgb, kz); vec3 r2 = texture2D(tRockN, uz).xyz * 2. - 1.; nr = mix(nr, vec3(r2.x, r2.y, 0.), kz); }`}
       float macro = texture2D(tRock, ux * .173 + .2).g;
       float fine = texture2D(tRock, (kz > .5 ? uz : ux) * 3.7 + .1).g; rk *= mix(.8, 1.22, fine);
-      rk = mix(rk, texture2D(tRock, ux * .41 + .6).rgb, .3);
+      ${PHONE ? '' : 'rk = mix(rk, texture2D(tRock, ux * .41 + .6).rgb, .3);'}
       rk *= mix(.62, 1.35, macro) * cRock;
       vec3 dt = texture2D(tDirt, ug / 3.3).rgb; vec3 dn = texture2D(tDirtN, ug / 3.3).xyz * 2. - 1.;
-      dt *= mix(.8, 1.2, texture2D(tDirt, ug / 23.).g * 1.35) * cDirt;
-      vec3 gr = texture2D(tGrass, ug / 3.9).rgb * mix(.72, 1.3, texture2D(tGrass, ug / 31.).g * 2.) * 1.35 * cGrass;
+      dt *= mix(.8, 1.2, ${PHONE ? 'macro' : 'texture2D(tDirt, ug / 23.).g * 1.35'}) * cDirt;
+      vec3 gr = texture2D(tGrass, ug / 3.9).rgb * mix(.72, 1.3, ${PHONE ? 'macro' : 'texture2D(tGrass, ug / 31.).g * 2.'}) * 1.35 * cGrass;
       float away = smoothstep(45., 240., distance(vWp, cameraPosition)); // far off, one blade pattern repeated a thousand times is all you see: melt it into broad patches
       vec2 uw = mat2(.8, .6, -.6, .8) * ug;
-      if (away > .01) gr = mix(gr, texture2D(tGrass, uw / 5., 5.).rgb * 1.35 * cGrass * mix(.7, 1.35, texture2D(tRock, uw / 310.).g * .6 + texture2D(tRock, ug.yx / 97. + .3).g * .5), away);
+      if (away > .01) gr = mix(gr, texture2D(tGrass, uw / 5., 5.).rgb * 1.35 * cGrass * mix(.7, 1.35, ${PHONE ? 'texture2D(tRock, uw / 310.).g' : 'texture2D(tRock, uw / 310.).g * .6 + texture2D(tRock, ug.yx / 97. + .3).g * .5'}), away);
       gr = mix(gr, vec3(.70, .75, .82) * (.8 + .3 * macro), uSnow);
       // let the rock's own relief decide where grass and dirt settle
       float hgt = dot(rk, vec3(.33));
@@ -47,7 +49,7 @@ export function groundMaterial(theme, low) {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, .28, gWet * .85);')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.)).xyz);');
   };
-  m.customProgramCacheKey = () => 'ground' + (low ? 1 : 0);
+  m.customProgramCacheKey = () => 'ground' + (low ? 1 : 0) + (PHONE ? 'p' : '');
   return m;
 }
 
@@ -127,17 +129,19 @@ export function buildTerrain(track, theme, { low = false } = {}) {
   const root = new THREE.Group(), L = track.length;
   const mat = groundMaterial(theme, low);
   const main = track.build();
-  const add = (sheets) => {
+  const add = (sheets, cut = 80) => {
     for (const [name, s] of Object.entries(sheets)) {
-      const m = new THREE.Mesh(sheetGeometry(track, s, name, theme), mat);
-      m.receiveShadow = true;
-      m.castShadow = name !== 'drop';
-      root.add(m);
+      for (const g of sliceSheet(sheetGeometry(track, s, name, theme), s, cut)) {
+        const m = new THREE.Mesh(g, mat);
+        m.receiveShadow = true;
+        m.castShadow = name !== 'drop';
+        root.add(m);
+      }
     }
   };
   add(main);
-  add(track.build([-194, -14], 3));
-  add(track.build([L + 14, L + 194], 3));
+  add(track.build([-194, -14], 3), 999);
+  add(track.build([L + 14, L + 194], 3), 999);
 
   // ---- the far side of the valley
   const r = rng(track.seed + 5), side = -track.side;
@@ -232,26 +236,30 @@ export function buildTerrain(track, theme, { low = false } = {}) {
     // both faces of a leaf card are lit the same way
     s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\n normal *= faceDirection;\n#endif');
   };
-  const dummy = new THREE.Object3D(), tint = new THREE.Color();
+  const dummy = new THREE.Object3D(), small = []; // what a phone stops drawing further off, where it would be a pixel or two
+  const strew = (geo, mat, items, { cast, reach }) => {
+    for (const m of scatterMeshes(geo, mat, items, 80)) {
+      m.castShadow = cast;
+      m.receiveShadow = true;
+      if (PHONE && reach) { m.userData.reach = reach; small.push(m); }
+      root.add(m);
+    }
+  };
   for (const [type, list] of Object.entries(lists)) {
     if (!list.length) continue;
-    const m = new THREE.InstancedMesh(plantGeometry(CELLS[type], type === 'tuft' ? 2 : type === 'pine' ? 3 : 3), leaf, list.length);
-    list.forEach(([x, y, z, s, a, c], i) => {
+    const items = list.map(([x, y, z, s, a, c]) => {
       dummy.position.set(x, y, z);
       dummy.rotation.set((r() - 0.5) * 0.16, a, (r() - 0.5) * 0.16);
       dummy.scale.set(s, s * (0.85 + r() * 0.3), s);
       dummy.updateMatrix();
-      m.setMatrixAt(i, dummy.matrix);
-      m.setColorAt(i, tint.setRGB(c, c * (0.95 + r() * 0.1), c * 0.95));
+      return { m: dummy.matrix.clone(), c: new THREE.Color().setRGB(c, c * (0.95 + r() * 0.1), c * 0.95) };
     });
-    m.castShadow = type !== 'tuft';
-    m.receiveShadow = true;
-    m.frustumCulled = false;
-    root.add(m);
+    const tall = type === 'tree' || type === 'pine' || type === 'bare';
+    strew(plantGeometry(CELLS[type], type === 'tuft' ? 2 : 3), leaf, items, { cast: PHONE ? tall : type !== 'tuft', reach: type === 'tuft' ? 70 : tall ? 0 : 150 });
   }
 
   // ---- rubble along the ledge
-  const n = Math.floor(L * 2.6 * thick), rub = new THREE.InstancedMesh(rockGeometry(3, 1), rubbleMaterial(theme), n);
+  const n = Math.floor(L * 2.6 * thick), rubble = [];
   for (let i = 0; i < n; i++) {
     const z = -10 + r() * (L + 20), wallSide = r() < 0.62;
     const off = Math.abs(r() + r() - 1) * 0.7;
@@ -262,14 +270,11 @@ export function buildTerrain(track, theme, { low = false } = {}) {
     dummy.rotation.set(r() * 6, r() * 6, r() * 6);
     dummy.scale.set(s * (0.8 + r() * 0.6), s * (0.6 + r() * 0.5), s * (0.8 + r() * 0.6));
     dummy.updateMatrix();
-    rub.setMatrixAt(i, dummy.matrix);
+    rubble.push({ m: dummy.matrix.clone() });
   }
-  rub.castShadow = !low;
-  rub.receiveShadow = true;
-  rub.frustumCulled = false;
-  root.add(rub);
+  strew(rockGeometry(3, PHONE ? 0 : 1), rubbleMaterial(theme), rubble, { cast: !low, reach: 60 });
 
-  return { root, mat, water, waterY, tick: (t) => { uTime.value = t; water.material.uniforms.uTime.value = t; } };
+  return { root, mat, water, waterY, tick: (t, eye) => { uTime.value = t; water.material.uniforms.uTime.value = t; if (eye) hideFar(small, eye); } };
 }
 
 /** A broken stone with flat faces and box-projected texture. */

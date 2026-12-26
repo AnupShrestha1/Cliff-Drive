@@ -3,7 +3,7 @@ import '@fontsource/baloo-2/700.css';
 import '@fontsource/barlow-condensed/700.css';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { loadAssets } from '../view/assets.js';
+import { loadAssets, loadTruck } from '../view/assets.js';
 import { Stage } from '../view/stage.js';
 import { LevelView } from '../view/levelview.js';
 import { Sim, DT } from '../sim/world.js';
@@ -15,12 +15,12 @@ await Promise.all([RAPIER.init(), loadAssets(), document.fonts.load('700 40px "B
 const stage = new Stage(canvas);
 let view, sim, bot, key;
 const lab = (window.lab = {
-  stage, THREE,
+  stage, THREE, loadTruck,
   get view() { return view; }, get sim() { return sim; },
   /** go to road i at z, letting the robot drive for `secs` */
   go(i, z = 4, secs = 1, opts = {}) {
     if (sim) sim.dispose();
-    sim = new Sim(RAPIER, { level: LEVELS[i], startZ: z, upgrades: opts.up });
+    sim = new Sim(RAPIER, { level: LEVELS[i], startZ: z, truck: opts.truck, trailer: opts.trailer, upgrades: opts.up });
     bot = new Bot(sim, {});
     if (key !== i || opts.fresh) { if (view) view.dispose(); view = new LevelView(stage, sim, opts); key = i; } else view.attach(sim, opts);
     lab.run(secs, opts.input);

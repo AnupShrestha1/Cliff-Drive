@@ -8,12 +8,13 @@ const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 /** All the ways of watching the truck. */
 export class CameraRig {
-  constructor(cam, mirror) {
-    this.cam = cam; this.mirror = mirror;
+  constructor(cam, mirrors) {
+    this.cam = cam; this.mirrors = mirrors;
     this.view = 'chase';
     this.at = v(); this.look = v(); this.yaw = 0; this.fresh = true;
     this.orbit = { x: 0, y: 0, hold: 0 };
     this.shake = 0; this.t = 0; this.fov = 52;
+    this.head = new THREE.Quaternion();
     this.fall = null;
     this.show = null;
   }
@@ -28,14 +29,15 @@ export class CameraRig {
     if ((this.orbit.hold -= dt) < 0) { const k = ease(2.2, dt); this.orbit.x -= this.orbit.x * k; this.orbit.y -= this.orbit.y * k; }
     _f.set(0, 0, 1).applyQuaternion(root.quaternion);
     _u.set(0, 1, 0).applyQuaternion(root.quaternion);
-    const p = root.position, wide = portrait ? 1.32 : 1;
+    const p = root.position, wide = portrait ? 1.32 : 1, tr = tv.trailer; // with a trailer everything steps back to fit it in
     let fov = 52, k = this.fresh ? 1 : 0;
     if (this.show) { // standing by the road, admiring the truck
       const S = this.show, yaw = track.yaw(clamp(p.z, 0, track.length)), a = yaw + track.side * -(S.angle ?? 0.62) + this.orbit.x + Math.sin(this.t * 0.14) * 0.06;
-      const far = (S.far ?? 10.5) * (portrait ? clamp(1 / cam.aspect, 1.35, 2.2) : clamp(1.62 / cam.aspect, 1, 1.35));
+      const far = (S.far ?? 10.5) * (tr ? 1.42 : 1) * (portrait ? clamp(1 / cam.aspect, 1.35, 2.2) : clamp(1.62 / cam.aspect, 1, 1.35));
       _t.set(p.x + Math.sin(a) * far, p.y + (S.high ?? 2.1) + this.orbit.y * 5, p.z + Math.cos(a) * far);
       _r.set(Math.cos(a), 0, -Math.sin(a));
-      _w.copy(p).addScaledVector(_r, portrait ? 0 : S.shift ?? 0); _w.y += portrait ? S.lowTall ?? 1.0 : S.low ?? 1.35;
+      _w.copy(p).addScaledVector(_r, portrait ? 0 : (S.shift ?? 0) * (tr ? 1.3 : 1));
+      if (tr) { const back = _u.set(0, 0, tr.spec.rear * 0.45).applyQuaternion(tr.root.quaternion); _w.add(back); _t.add(back); } _w.y += portrait ? S.lowTall ?? 1.0 : S.low ?? 1.35;
       const e = k || ease(3, dt);
       this.at.lerp(_t, e); this.look.lerp(_w, e);
       cam.up.set(0, 1, 0);
@@ -45,17 +47,24 @@ export class CameraRig {
     }
     if (sim.state === 'fallen') { this.watchFall(dt, p, sim); return this.finish(dt); }
     if (this.view === 'cabin') {
-      const n = tv.n.Cam_Driver.position;
-      this.at.copy(n).add(_w.set(0.04, 0.07, 0.16)).applyQuaternion(root.quaternion).add(p);
-      const lean = this.orbit.x + truck.steer * 0.55, tip = -0.13 - this.orbit.y;
-      _t.set(Math.sin(lean) * Math.cos(tip), Math.sin(tip), Math.cos(lean) * Math.cos(tip)).applyQuaternion(root.quaternion);
-      this.look.copy(this.at).add(_t);
-      cam.up.copy(_u);
-      fov = portrait ? 84 : 68;
+      // Eyes at the windscreen, looking dead ahead: only the truck turns the view, never the steering or the mouse.
+      // The dashboard is a picture drawn over the bottom of the screen (src/dash.js).
+      this.orbit.x = this.orbit.y = 0;
+      this.at.set(...tv.spec.eye).applyQuaternion(root.quaternion).add(p);
+      if (k) this.head.copy(root.quaternion); else this.head.slerp(root.quaternion, ease(16, dt)); // the neck takes the rattle out
+      const tip = portrait ? -0.2 : -0.24;
+      this.look.copy(this.at).add(_t.set(0, Math.sin(tip), Math.cos(tip)).applyQuaternion(this.head));
+      cam.up.set(0, 1, 0).applyQuaternion(this.head);
+      fov = portrait ? 80 : 64;
     } else if (this.view === 'wheel') {
       const s = -track.side;
-      _t.set(s * 2.15, 0.95, -4.7).applyQuaternion(root.quaternion).add(p);
-      _w.set(s * 1.2, 0.35, 2.2).applyQuaternion(root.quaternion).add(p);
+      if (tr) { // rides behind the trailer's outer wheels, the ones that cut the corner
+        _t.set(s * 2.25, 1.15, tr.spec.back - 1.6).applyQuaternion(tr.root.quaternion).add(tr.root.position);
+        _w.set(s * 1.25, 0.45, -1).applyQuaternion(tr.root.quaternion).add(tr.root.position);
+      } else {
+        _t.set(s * 2.15, 0.95, -4.7).applyQuaternion(root.quaternion).add(p);
+        _w.set(s * 1.2, 0.35, 2.2).applyQuaternion(root.quaternion).add(p);
+      }
       const e = k || ease(12, dt);
       this.at.lerp(_t, e); this.look.lerp(_w, e);
       cam.up.set(0, 1, 0);
@@ -63,21 +72,22 @@ export class CameraRig {
     } else if (this.view === 'cliff') {
       const z = p.z + 5, yaw = track.yaw(clamp(z, 0, track.length));
       _r.set(-track.side * Math.cos(yaw), 0, track.side * Math.sin(yaw));
-      _t.copy(p).addScaledVector(_r, 15 * wide + this.orbit.y * 10);
+      _t.copy(p).addScaledVector(_r, (tr ? 19 : 15) * wide + this.orbit.y * 10);
       _t.x += Math.sin(yaw) * (7 + this.orbit.x * 8); _t.z += Math.cos(yaw) * (7 + this.orbit.x * 8);
       _t.y += 2.6 + this.orbit.y * 8;
-      _w.copy(p).addScaledVector(_f, 2); _w.y += 0.6;
+      _w.copy(p).addScaledVector(_f, tr ? -2 : 2); _w.y += 0.6;
       const e = k || ease(2.4, dt);
       this.at.lerp(_t, e); this.look.lerp(_w, k || ease(5, dt));
       cam.up.set(0, 1, 0);
       fov = 48;
     } else {
       // chase: hangs back, looks a little over the edge, rises when there is a load to tip
+      if (tr) _f.add(_t.set(0, 0, 1).applyQuaternion(tr.root.quaternion)).normalize();
       const want = Math.atan2(_f.x, _f.z);
       let d = want - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
       this.yaw = this.fresh ? want : this.yaw + d * ease(2.6, dt);
       const yard = smooth(track.yard0 - 6, track.yard0 + 6, p.z), a = this.yaw + this.orbit.x + Math.PI;
-      const dist = (10.4 + yard * 2) * wide, high = 4.5 + yard * 2.6 + this.orbit.y * 7 + (portrait ? 1.6 : 0);
+      const dist = (10.4 + yard * 2 + truck.spec.front - 3.95 + (tr ? 4.6 : 0)) * wide, high = 4.5 + (tr ? 1.3 : 0) + yard * 2.6 + this.orbit.y * 7 + (portrait ? 1.6 : 0);
       _t.set(p.x + Math.sin(a) * dist, p.y + high, p.z + Math.cos(a) * dist);
       const clampZ = clamp(_t.z, -20, track.length + 20), room = track.halfWall(clampZ) - 0.35, u = track.uAt(_t.x, clampZ);
       if (u > room && yard < 0.5) _t.x = track.roadPoint(room, clampZ, _w).x; // the mountain is in the way
@@ -132,13 +142,17 @@ export class CameraRig {
     if (Math.abs(cam.fov - this.fov) > 0.02) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
   }
 
-  /** The wing mirror on the drop side: down along the flank to the back wheels and the edge beside them. */
-  aimMirror(tv, side) {
-    const s = -side, m = this.mirror, q = tv.root.quaternion, p = tv.root.position;
-    m.position.set(s * 2.05, 2.3, 3.5).applyQuaternion(q).add(p);
+  /** The wing mirrors, drop side first: down along each flank to the back wheels and the ground beside them. */
+  aimMirrors(tv, side) { this.aimMirror(this.mirrors[0], tv, -side); this.aimMirror(this.mirrors[1], tv, side); }
+  aimMirror(m, tv, s) {
+    const q = tv.root.quaternion, p = tv.root.position;
+    m.position.set(s * 2.05, 2.3, tv.spec.mirror[2] - 0.2).applyQuaternion(q).add(p);
     m.up.set(0, 1, 0).applyQuaternion(q);
-    m.lookAt(_t.set(s * 1.45, 0.1, -2.6).applyQuaternion(q).add(p));
-    m.fov = 44;
+    const tr = tv.trailer;
+    if (tr) _t.set(s * 1.3, 0.35, tr.spec.rear).applyQuaternion(tr.root.quaternion).add(tr.root.position); // follows the trailer's wheels round the bend
+    else _t.set(s * 1.45, 0.1, -2.6).applyQuaternion(q).add(p);
+    m.lookAt(_t);
+    m.fov = tr ? 36 : 44;
     m.updateProjectionMatrix();
   }
 }

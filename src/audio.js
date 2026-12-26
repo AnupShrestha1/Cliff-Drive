@@ -105,6 +105,23 @@ export class Audio {
     if (v > 0.5) for (let i = 0; i < 6; i++) this.shot(this.noise, { gain: 0.16, type: 'bandpass', freq: 2500 + Math.random() * 4000, q: 6, when: 0.05 + Math.random() * 0.5, dur: 0.07 });
   }
   stone(v = 0.5) { this.shot(this.noise, { gain: 0.35 * v, freq: 300 + Math.random() * 420, q: 2.5, dur: 0.12 }); this.tone(95 + Math.random() * 60, { gain: 0.3 * v, dur: 0.13, slide: 0.5 }); }
+  /** A loose boulder bouncing down the road, and the silly spring as it leaves. */
+  bonk(v = 3, far = 0) { const g = clamp(v / 7, 0.2, 1) / (1 + far * 0.06); this.tone(190 + Math.random() * 150, { type: 'triangle', gain: 0.34 * g, dur: 0.11, slide: 0.55 }); this.shot(this.noise, { gain: 0.3 * g, freq: 700, q: 2, dur: 0.07 }); }
+  boing() { const f = 210 + Math.random() * 90; for (let i = 0; i < 4; i++) this.tone(f * (i % 2 ? 1.5 : 1.1) * 0.93 ** i, { gain: 0.1 * 0.72 ** i, dur: 0.12, when: i * 0.075, slide: i % 2 ? 0.75 : 1.4 }); }
+  /** What a load sounds like when it knocks about. */
+  cargo(id, v = 0.5) {
+    if (id === 'melons') { this.tone(120 + Math.random() * 70, { gain: 0.42 * v, dur: 0.1, slide: 0.6 }); this.shot(this.noise, { gain: 0.14 * v, freq: 260, dur: 0.07 }); }
+    else if (id === 'goats') { for (let i = 0; i < 3; i++) this.shot(this.noise, { gain: 0.2 * v, type: 'bandpass', freq: 900 + Math.random() * 500, q: 5, when: Math.random() * 0.12, dur: 0.04 }); if (Math.random() < 0.12 + v * 0.3 && (this.baaAt || 0) < this.ctx?.currentTime) { this.baaAt = this.ctx.currentTime + 1.6; this.bleat(); } }
+    else if (id === 'sofas') { const f = 150 + Math.random() * 60; for (let i = 0; i < 3; i++) this.tone(f * (i % 2 ? 1.35 : 1), { type: 'triangle', gain: 0.12 * v * 0.7 ** i, dur: 0.13, when: i * 0.07, slide: i % 2 ? 0.8 : 1.3 }); this.shot(this.noise, { gain: 0.32 * v, freq: 220, dur: 0.16 }); }
+    else if (id === 'piano') for (let i = 0; i < 1 + Math.round(v * 3); i++) this.key(Math.floor(Math.random() * 40) + 6, 0.5 * v, Math.random() * 0.07);
+    else this.stone(v);
+  }
+  /** One piano string, a little out of tune by now. */
+  key(n, v = 0.4, when = 0) { const f = 55 * 2 ** (n / 12) * (1 + (Math.random() - 0.5) * 0.012); for (const [m, g, d] of [[1, 0.3, 1.5], [2.003, 0.15, 1], [3.01, 0.08, 0.7], [4.03, 0.05, 0.45]]) this.tone(f * m, { type: m === 1 ? 'triangle' : 'sine', gain: g * v, dur: d, when }); }
+  splat() { const now = this.ctx?.currentTime ?? 0; if (now < (this.splatAt || 0)) return; this.splatAt = now + 0.05; this.shot(this.noise, { gain: 0.6, freq: 1100, q: 1.2, dur: 0.16 }); this.shot(this.noise, { gain: 0.28, type: 'bandpass', freq: 520, q: 2.5, when: 0.05, dur: 0.22 }); this.tone(170, { gain: 0.35, dur: 0.12, slide: 0.35 }); }
+  /** A grand piano meets the road. */
+  smash() { for (const n of [1, 2, 4, 7, 8, 13, 14, 19, 26, 27, 33, 39]) this.key(n + 2, 0.55, Math.random() * 0.05); this.shot(this.brown, { gain: 1.7, freq: 500, dur: 0.8 }); this.crack(); for (let i = 0; i < 9; i++) this.key(20 + Math.floor(Math.random() * 30), 0.25, 0.25 + Math.random() * 1.1); }
+  whoosh() { const now = this.ctx?.currentTime ?? 0; if (now < (this.whooshAt || 0)) return; this.whooshAt = now + 0.12; this.shot(this.noise, { gain: 0.3, type: 'bandpass', freq: 640, q: 0.9, attack: 0.09, dur: 0.38 }); }
   crack() { for (let i = 0; i < 4; i++) this.shot(this.noise, { gain: 0.42, type: 'bandpass', freq: 1100 + Math.random() * 1700, q: 3, when: i * 0.028 + Math.random() * 0.03, dur: 0.05 }); }
   crumble() { this.crack(); this.shot(this.brown, { gain: 1.5, freq: 420, dur: 1.3 }); for (let i = 0; i < 7; i++) this.shot(this.noise, { gain: 0.2, freq: 700, q: 2, when: 0.15 + Math.random() * 0.9, dur: 0.09 }); }
   snapPlank() { this.shot(this.noise, { gain: 0.5, type: 'bandpass', freq: 900, q: 2, dur: 0.09 }); this.tone(210, { type: 'square', gain: 0.09, dur: 0.07, slide: 0.6 }); }
@@ -112,6 +129,7 @@ export class Audio {
   air() { this.shot(this.noise, { gain: 0.2, type: 'highpass', freq: 2600, dur: 0.42 }); }
   gear() { this.shot(this.noise, { gain: 0.1, type: 'bandpass', freq: 1500, q: 3, dur: 0.05 }); this.tone(130, { gain: 0.12, dur: 0.06 }); }
   knock() { this.shot(this.noise, { gain: 0.3, type: 'bandpass', freq: 780, q: 5, dur: 0.06 }); this.tone(330, { type: 'triangle', gain: 0.1, dur: 0.07, slide: 0.7 }); }
+  starter() { for (let i = 0; i < 6; i++) { this.tone(92 + i * 3, { type: 'sawtooth', gain: 0.13, dur: 0.1, when: i * 0.12, slide: 0.8 }); this.shot(this.noise, { gain: 0.12, freq: 900, when: i * 0.12, dur: 0.06 }); } }
   bell() { for (const [f, g] of [[1174, 0.2], [2350, 0.1], [3190, 0.06], [4710, 0.03]]) this.tone(f, { gain: g, dur: 1.5 }); }
   coin(i = 0) { for (const f of [2093, 2637, 4186]) this.tone(f * 1.06 ** (i % 5), { type: 'triangle', gain: 0.07, dur: 0.22 }); this.shot(this.noise, { gain: 0.08, type: 'highpass', freq: 6000, dur: 0.05 }); }
   bleat() {
@@ -169,21 +187,22 @@ export class Audio {
   }
 
   /** Once a frame. */
-  update(dt, sim, { theme, inp, cabin, active } = {}) {
+  update(dt, sim, { theme, inp, cabin, active, sw } = {}) {
     const { ctx } = this;
     if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime, set = (p, v, k = 0.06) => p.setTargetAtTime(v, now, k);
     this.hornNotes();
     this.radioPlay();
     if (!sim) { for (const e of this.eng) set(e.g.gain, 0); return; }
-    const tr = sim.truck, rpm = tr.dead ? 0 : tr.rpm, load = tr.throttle || 0, sp = Math.abs(tr.speed), alive = tr.dead ? 0 : 1;
+    const tr = sim.truck, rpm = tr.dead || tr.off ? 0 : tr.rpm, load = tr.throttle || 0, sp = Math.abs(tr.speed), alive = tr.dead || tr.off ? 0 : 1, growl = sw?.retard && load < 0.05 && sp > 0.8 && alive ? 1 : 0, volts = tr.spec.electric;
     const w = this.eng.map((e) => Math.max(0, 1 - Math.abs(Math.log2(Math.max(300, rpm) / e.rpm)) / 0.95)), sum = w.reduce((a, b) => a + b, 0.001);
     this.eng.forEach((e, i) => {
       set(e.s.playbackRate, clamp(rpm / e.rpm, 0.5, 2.2), 0.05);
-      set(e.g.gain, alive * (w[i] / sum) * (0.34 + 0.3 * load) * (active === false ? 0.55 : 1));
-      set(e.f.frequency, (cabin ? 420 : 800) + load * 1500 + rpm * 0.25);
+      set(e.g.gain, volts ? 0 : alive * (w[i] / sum) * (0.34 + 0.3 * load + 0.34 * growl) * (active === false ? 0.55 : 1));
+      set(e.f.frequency, (cabin ? 420 : 800) + load * 1500 + rpm * 0.25 + growl * 900);
     });
-    set(this.turbo.gain, alive * clamp((rpm - 1100) / 1400, 0, 1) * load * 0.018); set(this.turboOsc.frequency, 1500 + rpm * 1.7);
+    if (volts) { set(this.turbo.gain, alive * (0.004 + clamp(sp / 3, 0, 1) * (0.022 + load * 0.034 + growl * 0.02)) * (active === false ? 0.55 : 1)); set(this.turboOsc.frequency, 190 + sp * 92 + load * 22, 0.08); } // a motor sings with the wheels
+    else { set(this.turbo.gain, alive * clamp((rpm - 1100) / 1400, 0, 1) * load * 0.018); set(this.turboOsc.frequency, 1500 + rpm * 1.7); }
     const on = tr.wheels.filter((q) => q.contact).length / 6;
     set(this.gravel.gain, on * clamp(sp / 9, 0, 1) * 0.42); set(this.gravelF.frequency, 380 + sp * 70);
     set(this.skid.gain, tr.wheels.some((q) => q.contact && q.sliding && q.slip > 0.7) ? 0.16 : 0);
@@ -195,12 +214,14 @@ export class Audio {
     set(this.water.gain, near * near * 0.32, 0.2);
     const tip = inp && inp.tip && tr.tilt > 0.005 && tr.tilt < 0.895; set(this.pump.gain, tip ? 0.12 : 0); if (tip) set(this.pumpOsc.frequency, 120 + tr.tilt * 60);
     set(this.radioF.frequency, cabin ? 1500 : 1100); if (this.music) set(this.radio.gain, active === false ? 0.24 : cabin ? 0.17 : 0.07, 0.3);
+    if (sw?.hazard && (this.tickAt || 0) < now) { this.tickAt = now + 0.4; this.tick = !this.tick; this.shot(this.noise, { gain: cabin ? 0.14 : 0.05, type: 'bandpass', freq: this.tick ? 2600 : 1900, q: 6, dur: 0.03 }); }
+    if (sw?.wipers && cabin && (this.swishAt || 0) < now) { this.swishAt = now + 0.65; this.shot(this.noise, { gain: 0.07, type: 'bandpass', freq: 1300, q: 1.2, attack: 0.15, dur: 0.4 }); }
     // boulders knocking about in the bed
     const jolt = Math.abs(tr.vel.y - (this.vy ?? tr.vel.y)); this.vy = tr.vel.y;
-    if (jolt > 0.16 && sim.load?.inBed && now - (this.lastStone || 0) > 0.09) { this.lastStone = now; this.stone(clamp(jolt * 1.1, 0.15, 0.7)); }
+    if (jolt > 0.16 && sim.load?.inBed && now - (this.lastStone || 0) > 0.09) { this.lastStone = now + (sim.cargo.id === 'stones' || sim.cargo.id === 'melons' ? 0 : 0.22); this.cargo(sim.cargo.id, clamp(jolt * 1.1, 0.15, 0.7)); }
     if (this.wasBrake && inp && !inp.brake && sp < 0.4 && alive) this.air();
     this.wasBrake = inp && inp.brake > 0.1;
-    if (tr.gear !== this.lastGear) { if (this.lastGear !== undefined) this.gear(); this.lastGear = tr.gear; }
+    if (tr.gear !== this.lastGear) { if (this.lastGear !== undefined && !volts) this.gear(); this.lastGear = tr.gear; }
     if (tr.gear < 0 && alive && active !== false) { if ((this.beepAt || 0) < now) { this.beepAt = now + 0.95; this.tone(1180, { type: 'square', gain: 0.022, dur: 0.38 }); } }
   }
 }

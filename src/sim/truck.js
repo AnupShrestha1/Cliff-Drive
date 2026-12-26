@@ -1,44 +1,36 @@
-import { Vector3, Quaternion } from 'three';
+import { Vector3, Quaternion, Matrix4 } from 'three';
 import { clamp } from './noise.js';
+import { TRUCKS, COUPLING } from './trucks.js';
 
 /*
- * The tipper: one rigid body on six sprung wheels.
- * Local axes: +Z forward, +Y up, +X the truck's left. Origin on the ground, as in the Blender model.
+ * A tipper: one rigid body on sprung wheels. Its size, weight and axles come from trucks.js.
+ * Local axes: +Z forward, +Y up, +X the truck's left. Origin on the ground, as in the Blender models.
  */
-export const DIM = {
-  R: 0.52,
-  hingeZ: -3.35, hingeY: 1.15,
-  bed: { z0: -3.7, z1: 1.3, x: 1.13, y0: 1.35, y1: 2.45 },
-  front: 3.95, back: -3.8, halfW: 1.25,
-};
-export const WHEELS = [
-  { name: 'FL', x: 1.02, z: 2.6, steer: 1, drive: 0, k: 2.3e5, c: 1.9e4, w: 0.11 },
-  { name: 'FR', x: -1.02, z: 2.6, steer: 1, drive: 0, k: 2.3e5, c: 1.9e4, w: 0.11 },
-  { name: 'R1L', x: 0.92, z: -1.28, steer: 0, drive: 1, k: 3.9e5, c: 2.3e4, w: 0.27 },
-  { name: 'R1R', x: -0.92, z: -1.28, steer: 0, drive: 1, k: 3.9e5, c: 2.3e4, w: 0.27 },
-  { name: 'R2L', x: 0.92, z: -2.65, steer: 0, drive: 1, k: 3.9e5, c: 2.3e4, w: 0.27 },
-  { name: 'R2R', x: -0.92, z: -2.65, steer: 0, drive: 1, k: 3.9e5, c: 2.3e4, w: 0.27 },
-];
-const MASS = 9000, COM = new Vector3(0, 1.02, 0.5);
 const GEARS = [39, 24.5, 15.5, 10.2, 7.2], REVERSE = 34;
 const RAY_TOP = 1.3, BUMP = 0.17, DROOP = 0.14;
-const FORE = [0, 0.3, -0.3].map((dz) => ({ dz, up: Math.sqrt(DIM.R * DIM.R - dz * dz) }));
 
 const v = () => new Vector3();
 const _p2 = new Vector3();
 const _p = v(), _o = v(), _up = v(), _n = v(), _h = v(), _f = v(), _s = v(), _vel = v(), _imp = v(), _r = v(), _down = v();
 const _q = new Quaternion(), _q2 = new Quaternion();
-const X = new Vector3(1, 0, 0);
+const X = new Vector3(1, 0, 0), Z = new Vector3(0, 0, 1);
 
-const staticLoad = (i) => (i < 2 ? 2430 : 1035) * 9.81;
+/** What each wheel carries when the truck stands empty on the flat. */
+function staticLoad(spec, w) {
+  const share = (spec.com[2] - spec.rear) / (spec.span ?? spec.base), mates = spec.wheels.filter((q) => !q.steer === !w.steer).length;
+  return Math.round((spec.mass * (w.steer ? share : 1 - share)) / mates / 5) * 5 * 9.81; // to the nearest 5 kg
+}
 
 export class Truck {
-  constructor(R, world, up = {}) {
+  constructor(R, world, up = {}, spec = TRUCKS[0]) {
     this.R = R;
+    this.spec = spec;
+    const RW = (this.R0 = spec.R);
+    this.fore = [0, 0.3, -0.3].map((q) => (q * RW) / 0.52).map((dz) => ({ dz, up: Math.sqrt(RW * RW - dz * dz) })); // where the rays feel across a tyre
     this.world = world;
     this.up = { engine: 0, brakes: 0, tyres: 0, springs: 0, sides: 0, ...up };
     const desc = R.RigidBodyDesc.dynamic()
-      .setAdditionalMassProperties(MASS, COM, { x: 46000, y: 47000, z: 11500 }, { x: 0, y: 0, z: 0, w: 1 })
+      .setAdditionalMassProperties(spec.mass, new Vector3(...spec.com), new Vector3(...spec.inertia), { x: 0, y: 0, z: 0, w: 1 })
       .setAngularDamping(0.12).setLinearDamping(0.01).setCanSleep(false);
     this.body = world.createRigidBody(desc);
     this.pos = v();
@@ -46,7 +38,7 @@ export class Truck {
     this.vel = v();
     this.realVel = v();
     this.realAng = v();
-    this.wheels = WHEELS.map((w, i) => ({ ...w, i, yc: DIM.R, omega: 0, spin: 0, dx: 0, dy: 0, load: 0, contact: false, slip: 0, on: true, F0: staticLoad(i), point: v(), other: null }));
+    this.wheels = spec.wheels.map((w, i) => ({ ...w, i, yc: RW, omega: 0, spin: 0, dx: 0, dy: 0, load: 0, contact: false, slip: 0, on: true, F0: staticLoad(spec, w), point: v(), other: null }));
     this.steer = 0;
     this.gear = 1;
     this.shift = 0;
@@ -59,7 +51,7 @@ export class Truck {
   }
 
   makeColliders() {
-    const { R, world, body } = this, B = DIM.bed;
+    const { R, world, body, spec } = this, B = spec.bed;
     const add = (hx, hy, hz, x, y, z, tag, fr = 0.45) => {
       const c = world.createCollider(
         R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setDensity(0).setFriction(fr).setCollisionGroups(0x0001ffff).setRestitution(0.05)
@@ -67,11 +59,10 @@ export class Truck {
       c.tag = tag;
       return c;
     };
-    this.parts = {
-      frame: add(0.5, 0.2, 3.6, 0, 0.92, 0, 'frame', 0.35),
-      cab: add(1.2, 0.95, 1.05, 0, 1.95, 2.85, 'cab'),
-      nose: add(1.2, 0.28, 0.35, 0, 0.75, 3.55, 'nose'),
-    };
+    this.parts = {};
+    for (const [tag, [hx, hy, hz, y, z]] of Object.entries(spec.parts)) this.parts[tag] = add(hx, hy, hz, 0, y, z, tag, tag === 'frame' ? 0.35 : 0.45);
+    this.bed = [];
+    if (!B) return; // a tractor
     // the bed is built from thick slabs so stones cannot squeeze through; they turn about the hinge when tipping
     const sideH = (B.y1 - B.y0) / 2 + this.up.sides * 0.09, mid = (B.z0 + B.z1) / 2, half = (B.z1 - B.z0) / 2;
     const bed = [
@@ -84,7 +75,7 @@ export class Truck {
     this.bed = bed.map(([tag, hx, hy, hz, x, y, z, fr]) => {
       const c = add(hx, hy, hz, x, y, z, 'bed', fr);
       c.setContactForceEventThreshold(90000);
-      return { tag, c, at: new Vector3(x, y - DIM.hingeY, z - DIM.hingeZ), hy };
+      return { tag, c, at: new Vector3(x, y - spec.hinge[0], z - spec.hinge[1]), hy };
     });
     this.sideTop = B.y0 + sideH * 2;
   }
@@ -114,16 +105,18 @@ export class Truck {
   /** A world point in the frame of the tipping bed (origin at the hinge, unrotated when the bed is down). */
   toBed(p, out) {
     this.toLocal(p, out);
-    out.y -= DIM.hingeY;
-    out.z -= DIM.hingeZ;
+    out.y -= this.spec.hinge[0];
+    out.z -= this.spec.hinge[1];
     return out.applyQuaternion(_q2.setFromAxisAngle(X, this.tilt));
   }
   inBed(p) {
-    const b = this.toBed(p, _r), B = DIM.bed;
-    return Math.abs(b.x) < B.x + 0.1 && b.z + DIM.hingeZ > B.z0 - 0.05 && b.z + DIM.hingeZ < B.z1 + 0.35 && b.y + DIM.hingeY > B.y0 - 0.2 && b.y + DIM.hingeY < this.sideTop + 1.1;
+    if (!this.spec.bed) return false;
+    const b = this.toBed(p, _r), B = this.spec.bed, y = b.y + this.spec.hinge[0], z = b.z + this.spec.hinge[1];
+    return Math.abs(b.x) < B.x + 0.1 && z > B.z0 - 0.05 && z < B.z1 + 0.35 && y > B.y0 - 0.2 && y < this.sideTop + 1.8;
   }
 
   setTilt(dir, dt) {
+    if (!this.spec.bed) return; // the trailer does the tipping
     const max = 0.9, was = this.tilt;
     this.tilt = clamp(this.tilt + dir * (dir > 0 ? 0.17 : 0.28) * dt, 0, max);
     const gate = clamp((this.tilt - 0.04) * 5, 0, 1.9);
@@ -140,20 +133,80 @@ export class Truck {
       } else _q.copy(_q2);
       _p.applyQuaternion(_q2);
       if (b.tag === 'gate') b.c.setSensor(gate > 0.3);
-      b.c.setTranslationWrtParent({ x: _p.x, y: _p.y + DIM.hingeY, z: _p.z + DIM.hingeZ });
+      b.c.setTranslationWrtParent({ x: _p.x, y: _p.y + this.spec.hinge[0], z: _p.z + this.spec.hinge[1] });
       b.c.setRotationWrtParent(_q);
     }
   }
 
   engineTorque(rpm) {
-    const peak = 860 * (1 + 0.16 * this.up.engine);
+    const peak = 860 * this.spec.power * (1 + 0.16 * this.up.engine);
+    if (this.spec.electric) return peak * clamp(1.06 - Math.max(0, rpm - 1700) / 2600, 0.5, 1.06) * (rpm > 2550 ? 0 : 1); // all of it from standstill
     return peak * clamp(1.05 - ((rpm - 1500) / 1700) ** 2, 0.3, 1) * (rpm > 2550 ? 0 : 1);
   }
 
-  /** input: { throttle 0..1, brake 0..1, steer -1..1 (+ = left), hand, } ; env.mu(z) gives grip. */
+  /** input: { throttle 0..1, brake 0..1, steer -1..1 (+ = left), hand, off, retard, low, lock } ; env.mu(z) gives grip. */
   step(input, dt, env) {
     this.sync();
-    const { body, world, R } = this;
+    this.measure(dt);
+    const v0 = this.speed, av = Math.abs(v0);
+    // steering rack slows down and narrows with speed
+    const lim = ((this.spec.lock ?? 0.66) / (1 + av * 0.055)) * (input.lock ? 0.8 : 1); // a locked axle does not like to turn
+    const want = clamp(input.steer, -1, 1) * lim;
+    const rate = (Math.abs(want) < Math.abs(this.steer) ? 1.5 : 0.95) * dt;
+    this.steer += clamp(want - this.steer, -rate, rate);
+
+    // pedals: the brake pedal becomes reverse once the truck has stopped
+    let throttle = input.throttle, brake = input.brake;
+    if (input.off && this.gear > 0) throttle = 0;
+    if (throttle > 0.05 && this.gear < 0) { if (v0 < -0.4) { brake = throttle; throttle = 0; } else this.gear = 1; }
+    else if (brake > 0.05 && this.gear > 0 && v0 < 0.35 && throttle < 0.05) {
+      this.stopT = (this.stopT || 0) + dt;
+      if (this.stopT > 0.22) this.gear = -1;
+    } else if (brake < 0.05) this.stopT = 0;
+    if (this.gear < 0 && brake > 0.05 && input.throttle < 0.05) { throttle = brake; brake = 0; }
+    if (input.off) throttle = 0;
+    const idle = throttle < 0.05 && brake < 0.05;
+    const hold = this.held = idle && (av < (this.held ? 2 : 0.6) || this.tilt > 0.03 || input.tip > 0); // a bump from a falling boulder must not set it rolling again
+    if (hold) brake = this.tilt > 0.03 ? 1 : 0.6; // holds itself on a hill and while tipping
+    else if (idle && this.gear < 0 && v0 < 0) brake = Math.min(1, (this.spec.king ? 0.6 : 0.35) * Math.max(1, this.spec.power * (this.spec.load ?? 1), 0.95 / this.spec.brake)); // let go in reverse and it stops, even with the slope pulling it back
+    if (input.stop && !(this.gear > 0 && throttle > 0)) { brake = 1; throttle = 0; } // back wheels at the edge of the dump
+    this.braking = brake > 0.1 && !(idle && av < 0.6);
+    this.throttle = throttle;
+
+    // gearbox
+    const range = (input.low ? 1.8 : 1) * (this.spec.final ?? 1), RW = this.R0, watts = this.spec.electric;
+    this.off = !!input.off; this.lock = !!input.lock;
+    let w = 0, n = 0;
+    for (const q of this.wheels) if (q.drive && q.on) { w += q.omega; n++; }
+    w = n ? w / n : 0;
+    if (this.gear > 0) {
+      // go by the road: a wheel spinning in mud must not make the box shift up and lose its pull
+      const r = (Math.min(Math.abs(w), av / RW + 1.5) * GEARS[this.gear - 1] * range * 60) / (2 * Math.PI);
+      this.shift = Math.max(0, this.shift - dt);
+      if (this.shift === 0) {
+        if (r > 2150 && this.gear < (input.low ? 2 : GEARS.length) && throttle > 0.05) { this.gear++; this.shift = watts ? 0.1 : 0.42; this.shifted = watts ? 0 : 1; }
+        else if (r < (input.retard && throttle < 0.05 ? 1420 : 1050) && this.gear > 1) { this.gear--; this.shift = watts ? 0.1 : 0.3; this.shifted = watts ? 0 : 1; }
+      }
+    }
+    if (input.low && this.gear > 2) this.gear = 2;
+    const ratio = (this.gear > 0 ? GEARS[this.gear - 1] : -REVERSE) * range;
+    const free = Math.abs((w * ratio * 60) / (2 * Math.PI));
+    const target = input.off ? 0 : Math.max(free, 650 + throttle * (av < 1.2 ? 750 : 0));
+    this.rpm += (target - this.rpm) * Math.min(1, dt * 7);
+    let T = throttle * this.engineTorque(this.rpm) * ratio * 0.88;
+    if (this.shift > 0.12) T *= 0.15;
+    if (this.gear < 0 && v0 < -3.2) T = 0;
+    if (throttle < 0.05 && av > 0.8) T = -Math.sign(w) * (input.off ? 40 : (input.retard ? 520 : 150) * (watts ? 1.7 : 1)) * Math.abs(ratio) * clamp(this.rpm / 1500, 0.4, 1.6); // engine braking
+    if (this.dead) T = 0;
+    this.pedal = brake;
+    this.hand = !!input.hand;
+    const perWheel = n ? T / n : 0, handT = input.hand ? 36000 / this.wheels.filter((q) => q.drive).length : 0;
+    const brakeT = brake * 11500 * (6 / this.wheels.length) * this.spec.brake * (1 + 0.15 * this.up.brakes);
+
+    this.roll(dt, env, { perWheel, brakeT, handT, brake, w, n });
+  }
+
+  measure(dt) {
     // The solver spreads forces over sub-steps, so the speed it reports for a truck at rest is not zero.
     // Tyres need the truth: how far the truck actually moved since the last step.
     if (this.lastPos) {
@@ -164,52 +217,11 @@ export class Truck {
     }
     (this.lastPos ||= v()).copy(this.pos);
     (this.lastQuat ||= new Quaternion()).copy(this.quat);
-    const v0 = this.speed, av = Math.abs(v0);
-    // steering rack slows down and narrows with speed
-    const lim = 0.66 / (1 + av * 0.055);
-    const want = clamp(input.steer, -1, 1) * lim;
-    const rate = (Math.abs(want) < Math.abs(this.steer) ? 1.5 : 0.95) * dt;
-    this.steer += clamp(want - this.steer, -rate, rate);
+  }
 
-    // pedals: the brake pedal becomes reverse once the truck has stopped
-    let throttle = input.throttle, brake = input.brake;
-    if (throttle > 0.05 && this.gear < 0) { if (v0 < -0.4) { brake = throttle; throttle = 0; } else this.gear = 1; }
-    else if (brake > 0.05 && this.gear > 0 && v0 < 0.35 && throttle < 0.05) {
-      this.stopT = (this.stopT || 0) + dt;
-      if (this.stopT > 0.22) this.gear = -1;
-    } else if (brake < 0.05) this.stopT = 0;
-    if (this.gear < 0 && brake > 0.05 && throttle < 0.05) { throttle = brake; brake = 0; }
-    const idle = throttle < 0.05 && brake < 0.05;
-    const hold = idle && (av < 0.6 || this.tilt > 0.03 || input.tip > 0);
-    if (hold) brake = this.tilt > 0.03 ? 1 : 0.6; // holds itself on a hill and while tipping
-    if (input.stop && !(this.gear > 0 && throttle > 0)) { brake = 1; throttle = 0; } // back wheels at the edge of the dump
-    this.braking = brake > 0.1 && !(idle && av < 0.6);
-    this.throttle = throttle;
-
-    // gearbox
-    let w = 0, n = 0;
-    for (const q of this.wheels) if (q.drive && q.on) { w += q.omega; n++; }
-    w = n ? w / n : 0;
-    if (this.gear > 0) {
-      const r = (Math.abs(w) * GEARS[this.gear - 1] * 60) / (2 * Math.PI);
-      this.shift = Math.max(0, this.shift - dt);
-      if (this.shift === 0) {
-        if (r > 2150 && this.gear < GEARS.length && throttle > 0.05) { this.gear++; this.shift = 0.42; this.shifted = 1; }
-        else if (r < 1050 && this.gear > 1) { this.gear--; this.shift = 0.3; this.shifted = 1; }
-      }
-    }
-    const ratio = this.gear > 0 ? GEARS[this.gear - 1] : -REVERSE;
-    const free = Math.abs((w * ratio * 60) / (2 * Math.PI));
-    const target = Math.max(free, 650 + throttle * (av < 1.2 ? 750 : 0));
-    this.rpm += (target - this.rpm) * Math.min(1, dt * 7);
-    let T = throttle * this.engineTorque(this.rpm) * ratio * 0.88;
-    if (this.shift > 0.12) T *= 0.15;
-    if (this.gear < 0 && v0 < -3.2) T = 0;
-    if (throttle < 0.05 && av > 0.8) T = -Math.sign(w) * 150 * Math.abs(ratio) * clamp(this.rpm / 1500, 0.4, 1.6); // engine braking
-    if (this.dead) T = 0;
-    const perWheel = n ? T / n : 0;
-    const brakeT = brake * 11500 * (1 + 0.15 * this.up.brakes);
-
+  /** Springs and tyres: what the ground does to every wheel, and what the wheels do to the body. */
+  roll(dt, env, { perWheel, brakeT, handT, brake, w, n }) {
+    const { body, world, R, R0: RW } = this, I = 95 * (RW / 0.52) ** 2;
     _up.set(0, 1, 0).applyQuaternion(this.quat);
     _down.copy(_up).negate();
     let grounded = 0, slipMax = 0;
@@ -218,7 +230,7 @@ export class Truck {
       if (!q.on) { q.contact = false; q.load = 0; continue; }
       // feel for the ground with a few rays across the tyre
       let best = -1e9, hit = null;
-      for (const side of [-1, 1]) for (const fo of FORE) {
+      for (const side of [-1, 1]) for (const fo of this.fore) {
         this.toWorld(q.x + side * q.w, RAY_TOP, q.z + fo.dz, _o);
         const h = world.castRayAndGetNormal(new R.Ray(_o, _down), RAY_TOP + DROOP + 0.02, true, undefined, undefined, undefined, body, env.rayFilter);
         if (!h) continue;
@@ -230,16 +242,16 @@ export class Truck {
         }
       }
       const prev = q.yc;
-      if (hit && best > DIM.R - DROOP) {
+      if (hit && best > RW - DROOP) {
         // a tyre rolls up onto a sharp edge over a third of a metre; it does not teleport there
         this.toWorld(q.x, 0, q.z, _p2);
         const sink = -_vel.copy(_p2).sub(this.pos).cross(this.realAng).negate().add(this.realVel).dot(_up);
         const climb = (0.45 + 0.5 * Math.abs(this.speed) + Math.max(0, sink)) * dt;
-        q.yc = Math.min(best, prev + climb, DIM.R + BUMP + 0.06);
+        q.yc = Math.min(best, prev + climb, RW + BUMP + 0.06);
         _n.set(hit.normal.x, hit.normal.y, hit.normal.z);
         if (_n.dot(_up) < 0.35) _n.copy(_up);
         const v1 = (q.yc - prev) / dt;
-        const x = q.yc - DIM.R;
+        const x = q.yc - RW;
         let Fz = q.F0 + q.k * kUp * x + q.c * cUp * clamp(v1, -2.5, 2.5);
         if (x > BUMP - 0.05) Fz += (x - BUMP + 0.05) * 1.6e6;
         Fz = clamp(Fz, 0, 190000);
@@ -254,13 +266,13 @@ export class Truck {
         _f.copy(_h).addScaledVector(_n, -_h.dot(_n)).normalize();
         _s.crossVectors(_n, _f);
         const vx = _vel.dot(_f), vy = _vel.dot(_s);
-        const mu = env.mu(_p.z, q) * (1 + 0.06 * this.up.tyres);
+        const mu = env.mu(_p.z, q) * (1 + 0.06 * this.up.tyres) * (this.spec.grip ?? 1) * (this.lock && q.drive ? 1.12 : 1);
         const k = 20 * Fz + 1, cd = 1.15 * Fz + 1, cap = mu * Fz, L = 0.36;
         let Fx = 0, Fy = 0;
-        const h4 = dt / 4, I = 95;
+        const h4 = dt / 4;
         for (let i = 0; i < 4; i++) {
-          const slip = q.omega * DIM.R - vx;
-          const relax = Math.min(1 / h4, Math.max(Math.abs(vx), Math.abs(q.omega * DIM.R) * 0.5) / L + 1.2); // the constant lets a parked truck relax
+          const slip = q.omega * RW - vx;
+          const relax = Math.min(1 / h4, Math.max(Math.abs(vx), Math.abs(q.omega * RW) * 0.5) / L + 1.2); // the constant lets a parked truck relax
           q.dx += (slip - relax * q.dx) * h4;
           q.dy += (-vy - relax * q.dy) * h4;
           let fx = k * q.dx + cd * 0.35 * slip, fy = k * q.dy - cd * vy;
@@ -274,33 +286,172 @@ export class Truck {
           } else q.sliding = 0;
           Fx += fx / 4;
           Fy += fy / 4;
-          q.omega += ((perWheel * q.drive - fx * DIM.R) / I) * h4;
+          q.omega += ((perWheel * q.drive - fx * RW) / I) * h4;
           // brakes and rolling drag can stop a wheel but never spin it backwards
-          const drag = ((brakeT * (q.steer ? 0.8 : 1) + (input.hand && q.drive ? 9000 : 0) + Fz * (0.008 + env.drag(_p.z)) * DIM.R) / I) * h4;
+          const drag = ((brakeT * (q.steer ? 0.8 : 1) + (q.drive ? handT : 0) + Fz * (0.008 + env.drag(_p.z) * (this.rut ?? 1) * (this.lock ? 0.45 : 1)) * RW) / I) * h4;
           q.omega = Math.abs(q.omega) <= drag ? 0 : q.omega - Math.sign(q.omega) * drag;
         }
         // limited-slip: driven wheels pull each other along
         if (q.drive && n) q.omega += (w - q.omega) * 0.12;
-        q.slip = Math.hypot(q.omega * DIM.R - vx, vy);
+        q.slip = Math.hypot(q.omega * RW - vx, vy);
         slipMax = Math.max(slipMax, q.sliding ? q.slip : 0);
         _imp.copy(_n).multiplyScalar(Fz).addScaledVector(_f, Fx).addScaledVector(_s, Fy).multiplyScalar(dt);
         _p.addScaledVector(_up, 0.12); // tyres and springs give a little, which softens the lean
         body.applyImpulseAtPoint(_imp, _p, true);
       } else {
-        q.yc += (DIM.R - DROOP - q.yc) * Math.min(1, dt * 9);
+        q.yc += (RW - DROOP - q.yc) * Math.min(1, dt * 9);
         q.contact = false;
         q.load = 0;
         q.other = null;
         q.dx = q.dy = 0;
         q.sliding = 0;
         q.slip = 0;
-        q.omega += ((perWheel * q.drive) / 95) * dt;
+        q.omega += ((perWheel * q.drive) / I) * dt;
         q.omega *= brake > 0.05 ? 0.8 : 0.995;
         q.omega = clamp(q.omega, -28, 28);
       }
       q.spin += q.omega * dt;
     }
+    if (this.lock && n) { // one solid axle: every driven wheel turns at the same speed, so none can spin away on its own
+      let all = 0;
+      for (const q of this.wheels) if (q.drive && q.on) all += q.omega / n;
+      for (const q of this.wheels) if (q.drive && q.on) q.omega = all;
+    }
     this.grounded = grounded;
     this.skid = slipMax;
+  }
+}
+
+const _a = v(), _b = v(), _t = v(), _u = v();
+
+/**
+ * A side-tipping trailer: its own body on its own wheels, hung from the tractor's fifth wheel.
+ * `drop` is +1 to tip to the left, -1 to the right.
+ */
+export class Trailer extends Truck {
+  constructor(R, world, up, spec, tractor, drop) {
+    super(R, world, up, spec);
+    this.tractor = tractor;
+    this.drop = drop;
+    this.rut = 0.2; // it runs in the ruts the tractor has already pressed down
+    for (const b of this.bed) b.at.set(b.x - drop * spec.hinge[0], b.y - spec.hinge[1], b.z);
+    this.pose();
+  }
+
+  makeColliders() {
+    const { R, world, body, spec } = this, B = spec.bed;
+    const add = (hx, hy, hz, x, y, z, tag, fr) => {
+      const c = world.createCollider(
+        R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setDensity(0).setFriction(fr).setCollisionGroups(0x0001ffff).setRestitution(0.05)
+          .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(tag === 'bed' ? 90000 : 45000), body);
+      c.tag = tag;
+      return c;
+    };
+    this.parts = {};
+    for (const [tag, [hx, hy, hz, y, z]] of Object.entries(spec.parts)) this.parts[tag] = add(hx, hy, hz, 0, y, z, tag, 0.35);
+    const sideH = (B.y1 - B.y0) / 2 + this.up.sides * 0.09, mid = (B.z0 + B.z1) / 2, half = (B.z1 - B.z0) / 2;
+    this.bed = [
+      ['floor', 1.22, 0.13, half + 0.06, 0, B.y0 - 0.13, mid, 0.42],
+      ['left', 0.06, sideH, half, B.x + 0.06, B.y0 + sideH, mid, 0.35],
+      ['right', 0.06, sideH, half, -B.x - 0.06, B.y0 + sideH, mid, 0.35],
+      ['head', 1.2, sideH + 0.12, 0.06, 0, B.y0 + sideH + 0.12, B.z1 + 0.06, 0.35],
+      ['tail', 1.2, sideH, 0.06, 0, B.y0 + sideH, B.z0 - 0.06, 0.35],
+    ].map(([tag, hx, hy, hz, x, y, z, fr]) => ({ tag, c: add(hx, hy, hz, x, y, z, 'bed', fr), at: v(), x, y, z, hy }));
+    this.sideTop = B.y0 + sideH * 2;
+  }
+
+  /** Stands the trailer on the road behind its tractor and drops the kingpin in. */
+  hitch(track, roadPose) {
+    const { tractor, spec, world, R } = this, king = tractor.toWorld(0, 0, tractor.spec.king, v());
+    let z = king.z - spec.base;
+    for (let i = 0; i < 6; i++) { track.roadPoint(0, z, _a); z += (_a.distanceTo(king) - spec.base) * 0.8; }
+    const { q: flat } = roadPose(track, 0, z);
+    const f = v().copy(king).sub(track.roadPoint(0, z, _a)).normalize(), side = v().crossVectors(_u.set(0, 1, 0).applyQuaternion(flat), f).normalize();
+    const q = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(side, v().crossVectors(f, side), f));
+    const at = tractor.toWorld(0, COUPLING, tractor.spec.king, v()).sub(_b.set(0, COUPLING, 0).applyQuaternion(q));
+    this.place(at, q);
+    const j = R.JointData.spherical({ x: 0, y: COUPLING, z: tractor.spec.king }, { x: 0, y: COUPLING, z: 0 });
+    this.joint = world.createImpulseJoint(j, tractor.body, this.body, true);
+    this.joint.setContactsEnabled(false);
+  }
+
+  /** The bend between tractor and trailer, + when the trailer's tail points to the left. */
+  get fold() {
+    _f.set(0, 0, 1).applyQuaternion(this.quat).applyQuaternion(_q.copy(this.tractor.quat).invert());
+    return Math.atan2(-_f.x, _f.z);
+  }
+
+  /**
+   * The fifth wheel lets the trailer turn and nod but not lean on its own, and the headboard stops it folding flat
+   * against the cab. Both are stiff springs acting equally on tractor and trailer.
+   */
+  couple(dt) {
+    const a = this.tractor.body, b = this.body;
+    _a.set(1, 0, 0).applyQuaternion(this.tractor.quat); // tractor's left
+    _b.set(0, 1, 0).applyQuaternion(this.quat); // trailer's up
+    _t.crossVectors(_b, _a);
+    const len = _t.length();
+    if (len > 0.2) {
+      _t.divideScalar(len);
+      const wa = a.angvel(), wb = b.angvel(), rate = (wb.x - wa.x) * _t.x + (wb.y - wa.y) * _t.y + (wb.z - wa.z) * _t.z;
+      const m = clamp(-Math.asin(clamp(_b.dot(_a), -1, 1)) * 9e5 - rate * 6e4, -1.6e5, 1.6e5);
+      this.twist(_t, m * dt);
+    }
+    const fold = this.fold, over = Math.abs(fold) - 1.25;
+    if (over > 0) {
+      _t.set(0, 1, 0).applyQuaternion(this.tractor.quat);
+      const wa = a.angvel(), wb = b.angvel(), rate = (wb.x - wa.x) * _t.x + (wb.y - wa.y) * _t.y + (wb.z - wa.z) * _t.z;
+      this.twist(_t, clamp(-Math.sign(-fold) * over * 1.2e6 - rate * 5e4, -2.5e5, 2.5e5) * dt);
+    }
+  }
+  twist(axis, k) {
+    this.body.applyTorqueImpulse({ x: axis.x * k, y: axis.y * k, z: axis.z * k }, true);
+    this.tractor.body.applyTorqueImpulse({ x: -axis.x * k, y: -axis.y * k, z: -axis.z * k }, true);
+  }
+
+  toBed(p, out) {
+    this.toLocal(p, out);
+    out.x -= this.drop * this.spec.hinge[0];
+    out.y -= this.spec.hinge[1];
+    return out.applyQuaternion(_q2.setFromAxisAngle(Z, this.drop * this.tilt));
+  }
+  inBed(p) {
+    const b = this.toBed(p, _r), B = this.spec.bed, x = b.x + this.drop * this.spec.hinge[0], y = b.y + this.spec.hinge[1];
+    return Math.abs(x) < B.x + 0.12 && b.z > B.z0 - 0.1 && b.z < B.z1 + 0.2 && y > B.y0 - 0.2 && y < this.sideTop + 1.8;
+  }
+
+  setTilt(dir, dt) {
+    const was = this.tilt;
+    this.tilt = clamp(this.tilt + dir * (dir > 0 ? 0.17 : 0.28) * dt, 0, 0.9);
+    const gate = clamp((this.tilt - 0.04) * 5, 0, 1.9);
+    if (this.tilt === was && gate === this.gate) return;
+    this.gate = gate;
+    this.pose();
+  }
+  pose() {
+    const { drop, gate, spec } = this, open = drop > 0 ? 'left' : 'right';
+    _q2.setFromAxisAngle(Z, -drop * this.tilt); // the far side rises
+    for (const b of this.bed) {
+      _p.copy(b.at);
+      _q.copy(_q2);
+      if (b.tag === open) { // the side hangs from its top edge and swings out
+        _p.y += b.hy - Math.cos(gate) * b.hy;
+        _p.x += drop * Math.sin(gate) * b.hy;
+        _q.setFromAxisAngle(Z, drop * gate).premultiply(_q2);
+        b.c.setSensor(gate > 0.3);
+      }
+      _p.applyQuaternion(_q2);
+      b.c.setTranslationWrtParent({ x: _p.x + drop * spec.hinge[0], y: _p.y + spec.hinge[1], z: _p.z });
+      b.c.setRotationWrtParent(_q);
+    }
+  }
+
+  /** The trailer has no engine. It rolls, and it brakes when the tractor does. */
+  step(dt, env) {
+    this.sync();
+    this.measure(dt);
+    const brake = this.dead ? 0 : this.tractor.hand ? 1 : this.tractor.pedal || 0;
+    this.roll(dt, env, { perWheel: 0, brakeT: brake * 11500 * this.spec.brake * (1 + 0.15 * this.up.brakes), handT: 0, brake, w: 0, n: 0 });
+    this.couple(dt);
   }
 }
