@@ -4,7 +4,8 @@ import { smooth, lerp } from './noise.js';
  * Decides what stands on each 100 m of an endless road. Whatever it draws must be passable by a careful driver in any truck:
  * clear road between things, never the same twice running, and nothing that needs a run-up where there is none.
  */
-const LEG = 100, CLEAR = 8, APART = 14; // metres in a leg, free on both sides of a milestone, and free between two things
+export const LEG = 100;
+const CLEAR = 8, APART = 14; // metres free on both sides of a milestone, and free between two things
 const DROP_WIDE = 20; // the ledge beside a landslip is wider for this long
 
 /** How far into its worst the road is, 0 to 1. */

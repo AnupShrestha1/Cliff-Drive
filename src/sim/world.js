@@ -2,6 +2,7 @@ import { Vector3, Quaternion, Matrix4 } from 'three';
 import { Track, YARD, VEHICLES } from './track.js';
 import { Truck, Trailer } from './truck.js';
 import { truckById } from './trucks.js';
+import { EndlessTrack, LEG, PIECE } from './endless.js';
 import { rng, clamp, smooth } from './noise.js';
 import { prepare } from '../levels.js';
 import { cargoById, fullLoad, stack } from './cargo.js';
@@ -10,7 +11,10 @@ export const DT = 1 / 60;
 const RESTS = new Map(); // how each load came to rest in its bed, so that a retry need not settle it all over again
 const BALLAST = 155; // kg for each boulder a full load would have had; a boulder is about 190
 const HEAP_GRIP = 0.4, HOP = 1.9;
+// an endless road, metres: ground to stand on behind and ahead of the truck, hazards either way, how far on the line is laid, and what must be there whatever it costs
+const BEHIND = 75, AHEAD = 100, HAZARDS = 200, LAID = 800, MUST = 50;
 const v = () => new Vector3();
+const SHEETS = ['road', 'drop', 'wall'];
 const _a = v(), _b = v(), _c = v(), _q = new Quaternion(), _m = new Matrix4();
 const UP = new Vector3(0, 1, 0);
 
@@ -49,7 +53,7 @@ export class Sim {
     this.R = R;
     this.opts = opts;
     const level = (this.level = prepare(opts.level, Track));
-    this.track = opts.track || new Track(level.track, level.hazards);
+    this.track = opts.track || (level.endless ? new EndlessTrack(level) : new Track(level.track, level.hazards));
     this.rand = rng((level.track.seed || 1) * 101 + 7);
     const world = (this.world = new R.World({ x: 0, y: -9.81, z: 0 }));
     world.timestep = DT;
@@ -59,12 +63,14 @@ export class Sim {
     this.events = [];
     this.state = 'drive'; // drive | fallen | done
     this.info = new Map(); // collider handle -> what it is
+    this.progress = opts.startZ ?? 4;
     this.buildGround();
     this.cargo = cargoById(opts.cargo);
     this.stones = []; // the cargo, whatever it is
     this.spilt = []; // pieces of silly cargo on their way down
     this.slabs = [];
     this.planks = [];
+    this.beams = [];
     this.vehicles = [];
     this.goats = [];
     this.falls = [];
@@ -140,17 +146,13 @@ export class Sim {
 
   buildGround() {
     const { R, world, track } = this;
-    const { road, drop, wall } = track.build();
     this.ground = world.createRigidBody(R.RigidBodyDesc.fixed());
-    for (const [name, s] of Object.entries({ road, drop, wall })) {
-      const d = R.ColliderDesc.trimesh(s.pos, s.idx, R.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(name === 'road' ? 0.8 : 0.7).setRestitution(0.08);
-      const c = world.createCollider(d, this.ground);
-      this.info.set(c.handle, { kind: 'ground', part: name });
-    }
+    this.logs = [];
+    if (this.level.endless) { this.pieces = new Map(); this.legs = new Map(); this.chute = { z0: Infinity, z1: Infinity, u: -Infinity }; return; } // laid by roll(); there is no yard
+    for (const [name, s] of Object.entries(track.build())) this.addGround(name, s);
     // a log across the edge of the dump yard stops the back wheels
     const zc = track.length - YARD / 2 + 4;
     this.chute = { z0: zc - 13, z1: zc + 9, u: -(track.halfDrop(zc) - 1.05) };
-    this.logs = [];
     for (let z = this.chute.z0; z < this.chute.z1; z += 4.4) {
       const { p, q } = roadPose(track, this.chute.u, z + 2.2);
       p.y += 0.16;
@@ -160,6 +162,85 @@ export class Sim {
     }
   }
 
+  addGround(name, s) {
+    const { R, world } = this, d = R.ColliderDesc.trimesh(s.pos, s.idx, R.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(name === 'road' ? 0.8 : 0.7).setRestitution(0.08);
+    const c = world.createCollider(d, this.ground);
+    this.info.set(c.handle, { kind: 'ground', part: name });
+    return c;
+  }
+
+  // ---------------------------------------------------------------- an endless road: only what is near the truck exists
+  /** Is there ground to stand on all the way from z0 to z1? */
+  groundReady(z0, z1) {
+    for (let s = Math.floor(z0 / PIECE); s <= Math.floor(z1 / PIECE); s++) { const p = this.pieces.get(s); if (!p?.road || !p.drop || !p.wall) return false; }
+    return true;
+  }
+  /**
+   * Does up to `jobs` small pieces of work on the ground and hazards ahead, and clears away what has been left behind. The window goes where the
+   * truck goes, so the road is there on the way back too. If the truck ever gets close to the end of what is built, the rest is built on the spot.
+   */
+  roll(jobs = 1, z = this.truck.pos.z) {
+    const at = Math.floor(z / PIECE);
+    if (at !== this.rolled) { this.rolled = at; this.todo = this.chores(at); }
+    for (; jobs > 0 && this.todo.length; jobs--) this.todo.shift()();
+    if (!this.groundReady(z - MUST, z + MUST)) for (let s = Math.floor((z - MUST) / PIECE); s <= Math.floor((z + MUST) / PIECE); s++) for (const name of SHEETS) this.addPiece(name, s);
+    for (let n = Math.max(0, Math.floor((z - MUST) / LEG)); n <= Math.floor((z + MUST) / LEG); n++) this.addLeg(n);
+  }
+  chores(at) {
+    const { track } = this, z0 = at * PIECE, z1 = z0 + PIECE, todo = [], near = (a) => Math.abs(a - z0);
+    for (let z = track.solvedTo; z < z1 + LAID; z += LEG) todo.push(() => track.extend(track.solvedTo + 1));
+    const legs = [], want = [];
+    for (let n = Math.max(0, Math.floor((z0 - HAZARDS) / LEG)); n <= Math.floor((z1 + HAZARDS) / LEG); n++) if (!this.legs.has(n)) legs.push(n);
+    for (const n of legs.sort((a, b) => near(a * LEG) - near(b * LEG))) todo.push(() => this.addLeg(n));
+    for (let s = Math.floor((z0 - BEHIND) / PIECE); s * PIECE < z1 + AHEAD; s++) want.push(s);
+    for (const s of want.sort((a, b) => near(a * PIECE) - near(b * PIECE))) for (const name of SHEETS) if (!this.pieces.get(s)?.[name]) {
+      if (!track.sections.has(name + s)) todo.push(() => { track.extend((s + 1) * PIECE + 5); track.section(name, s); });
+      todo.push(() => this.addPiece(name, s));
+    }
+    // a little slack before anything goes, or rocking to and fro would build and clear the same piece again and again
+    for (const s of this.pieces.keys()) if ((s + 2) * PIECE < z0 - BEHIND || (s - 1) * PIECE > z1 + AHEAD) todo.push(() => this.dropPiece(s));
+    for (const n of this.legs.keys()) if ((n + 1) * LEG < z0 - HAZARDS - PIECE || n * LEG > z1 + HAZARDS + PIECE) todo.push(() => this.dropLeg(n));
+    todo.push(() => { track.forget(z0 - BEHIND - PIECE * 2, z1 + 300); this.sweep(z0 - BEHIND); });
+    return todo;
+  }
+  addPiece(name, s) {
+    if (!this.pieces.has(s)) this.pieces.set(s, {});
+    const p = this.pieces.get(s);
+    if (p[name]) return;
+    this.track.extend((s + 1) * PIECE + 5);
+    p[name] = this.addGround(name, this.track.section(name, s).inner);
+  }
+  dropPiece(s) {
+    for (const c of Object.values(this.pieces.get(s) || {})) { this.info.delete(c.handle); this.world.removeCollider(c, false); }
+    this.pieces.delete(s);
+  }
+  addLeg(n) {
+    if (this.legs.has(n)) return;
+    this.track.extend((n + 1) * LEG);
+    const leg = this.track.legs.get(n), things = [];
+    for (const z of leg.zones) things.push(...this.addZone(z));
+    for (const h of leg.hazards) if (h.type === 'parked' || (h.z ?? h.bay) > this.progress) things.push(...this.addHazard(h, 0)); // goats, falling rocks and traffic happen once
+    this.legs.set(n, { leg, things });
+    this.emit('leg', { add: leg, things });
+  }
+  dropLeg(n) {
+    if (!this.legs.has(n)) return;
+    this.removeThings(this.legs.get(n).things);
+    this.legs.delete(n);
+    this.emit('leg', { drop: n });
+  }
+  removeThings(list) {
+    const gone = new Set(list);
+    for (const s of list) { if (s.c) this.info.delete(s.c.handle); if (s.body) this.world.removeRigidBody(s.body); s.body = null; }
+    for (const k of ['slabs', 'planks', 'beams', 'vehicles', 'goats', 'falls']) if (this[k].some((s) => gone.has(s))) this[k] = this[k].filter((s) => !gone.has(s));
+  }
+  /** Boulders, bumpers and runaway goats that far back are nobody's business any more. */
+  sweep(z) {
+    for (const s of [...this.loose, ...this.stones]) if (s.body && !s.inBed && s.body.translation().z < z) this.retire(s);
+    this.loose = this.loose.filter((s) => s.body);
+    this.goats = this.goats.filter((g) => !g.quit || g.p.z > z);
+  }
+
   fixedBox(h, p, q, friction = 0.7) {
     const body = this.world.createRigidBody(this.R.RigidBodyDesc.fixed().setTranslation(p.x, p.y, p.z).setRotation(q));
     const c = this.world.createCollider(this.R.ColliderDesc.cuboid(h[0], h[1], h[2]).setFriction(friction), body);
@@ -167,57 +248,71 @@ export class Sim {
   }
 
   buildHazards() {
-    const { track, level, R, world } = this;
-    const start = this.opts.startZ ?? 0;
-    for (const z of level.track.zones || []) {
-      if (z.type === 'slabs') {
-        const n = Math.max(1, Math.round((z.len - 0.4) / 1.75)), step = (z.len - 0.4) / n;
-        for (let i = 0; i < n; i++) {
-          const zc = z.z + 0.2 + step * (i + 0.5);
-          const hd = track.halfDrop(zc);
-          const { p, q } = roadPose(track, -(hd - 0.72), zc);
-          p.y = track.hAt(-(hd - 0.72), zc) - track.bank(zc) * (hd - 0.72) + 0.02;
-          p.y -= 0.24;
-          // on a diagonal stretch a metre of z is more than a metre of road, so the slab is cut to the real length
-          const s = this.fixedBox([0.8, 0.24, (step / 2) * Math.hypot(1, track.slope(zc)) - 0.03], p, q, 0.8);
-          Object.assign(s, { kind: 'slab', stress: 0, state: 0, z: zc });
-          this.info.set(s.c.handle, s);
-          this.slabs.push(s);
-        }
-      } else if (z.type === 'bridge') this.buildBridge(z);
+    const { level } = this, start = this.opts.startZ ?? 0;
+    if (level.endless) { const jobs = Infinity; this.track.extend(this.progress + LAID); return this.roll(jobs, this.progress); }
+    for (const z of level.track.zones || []) this.addZone(z);
+    for (const h of level.hazards || []) this.addHazard(h, start);
+  }
+
+  /** What has to be made for a zone, if anything. Returns the things. */
+  addZone(z) {
+    const { track } = this, made = [];
+    if (z.type === 'bridge') return this.buildBridge(z);
+    if (z.type !== 'slabs') return made;
+    const n = Math.max(1, Math.round((z.len - 0.4) / 1.75)), step = (z.len - 0.4) / n;
+    for (let i = 0; i < n; i++) {
+      const zc = z.z + 0.2 + step * (i + 0.5);
+      const hd = track.halfDrop(zc);
+      const { p, q } = roadPose(track, -(hd - 0.72), zc);
+      p.y = track.hAt(-(hd - 0.72), zc) - track.bank(zc) * (hd - 0.72) + 0.02;
+      p.y -= 0.24;
+      // on a diagonal stretch a metre of z is more than a metre of road, so the slab is cut to the real length
+      const s = this.fixedBox([0.8, 0.24, (step / 2) * Math.hypot(1, track.slope(zc)) - 0.03], p, q, 0.8);
+      Object.assign(s, { kind: 'slab', stress: 0, state: 0, z: zc });
+      this.info.set(s.c.handle, s);
+      this.slabs.push(s);
+      made.push(s);
     }
-    for (const h of level.hazards || []) {
-      if (h.type === 'parked') {
-        const dim = VEHICLES[h.kind];
-        const u = h.at === 'drop' ? -(track.halfDrop(h.z) - dim[0] - 0.25) : track.halfWall(h.z) - dim[0] - 0.25;
-        const { p, q } = roadPose(track, u, h.z, h.back ?? true);
-        if (h.turn) q.multiply(_q.setFromAxisAngle(UP, h.turn));
-        const c = p.clone().addScaledVector(v().set(0, 1, 0).applyQuaternion(q), dim[1] + 0.12);
-        const b = this.fixedBox(dim, c, q, 0.4);
-        Object.assign(b, { kind: 'vehicle', model: h.kind, paint: h.paint || 0, ground: p, parked: true });
-        this.info.set(b.c.handle, b);
-        this.vehicles.push(b);
-      } else if (h.type === 'oncoming') {
-        const dim = VEHICLES[h.kind];
-        const body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -500, 0));
-        const c = world.createCollider(R.ColliderDesc.cuboid(...dim).setFriction(0.4), body);
-        const o = { kind: 'vehicle', model: h.kind, paint: h.paint || 1, body, c, h: dim, z: h.from, bay: h.bay, trigger: h.trigger ?? h.bay - 72, speed: 0, live: false, parked: false, wait: 0, ground: v(), q: new Quaternion() };
-        if (start > h.bay - 6) o.z = h.bay;
-        this.info.set(c.handle, o);
-        this.vehicles.push(o);
-        this.moveOncoming(o, 0);
-      } else if (h.type === 'goats') {
-        for (let i = 0; i < (h.count || 4); i++) {
-          const z = h.z + (i - 1.5) * 1.5 + this.rand(), u = (i % 2 ? 1 : -1) * (0.3 + this.rand() * 1.1);
-          const { p } = roadPose(track, u, z);
-          const body = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(p.x, p.y + 0.45, p.z));
-          const c = world.createCollider(R.ColliderDesc.ball(0.4), body);
-          const g = { kind: 'goat', body, c, u, z, p, state: 'graze', t: this.rand() * 5, dir: this.rand() * 6.28, delay: this.rand() * 0.7, group: h };
-          this.info.set(c.handle, g);
-          this.goats.push(g);
-        }
-      } else if (h.type === 'rockfall') this.falls.push({ ...h, done: start > h.z - 10 });
-    }
+    return made;
+  }
+
+  /** Someone, or something, on the road. `start` is where the truck sets off: what lies behind it has already happened. Returns the things. */
+  addHazard(h, start) {
+    const { track, R, world } = this, made = [];
+    if (h.type === 'parked') {
+      const dim = VEHICLES[h.kind];
+      const u = h.at === 'drop' ? -(track.halfDrop(h.z) - dim[0] - 0.25) : track.halfWall(h.z) - dim[0] - 0.25;
+      const { p, q } = roadPose(track, u, h.z, h.back ?? true);
+      if (h.turn) q.multiply(_q.setFromAxisAngle(UP, h.turn));
+      const c = p.clone().addScaledVector(v().set(0, 1, 0).applyQuaternion(q), dim[1] + 0.12);
+      const b = this.fixedBox(dim, c, q, 0.4);
+      Object.assign(b, { kind: 'vehicle', model: h.kind, paint: h.paint || 0, ground: p, parked: true });
+      this.info.set(b.c.handle, b);
+      this.vehicles.push(b);
+      made.push(b);
+    } else if (h.type === 'oncoming') {
+      const dim = VEHICLES[h.kind];
+      const body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -500, 0));
+      const c = world.createCollider(R.ColliderDesc.cuboid(...dim).setFriction(0.4), body);
+      const o = { kind: 'vehicle', model: h.kind, paint: h.paint || 1, body, c, h: dim, z: h.from, bay: h.bay, trigger: h.trigger ?? h.bay - 72, speed: 0, live: false, parked: false, wait: 0, ground: v(), q: new Quaternion() };
+      if (start > h.bay - 6) o.z = h.bay;
+      this.info.set(c.handle, o);
+      this.vehicles.push(o);
+      made.push(o);
+      this.moveOncoming(o, 0);
+    } else if (h.type === 'goats') {
+      for (let i = 0; i < (h.count || 4); i++) {
+        const z = h.z + (i - 1.5) * 1.5 + this.rand(), u = (i % 2 ? 1 : -1) * (0.3 + this.rand() * 1.1);
+        const { p } = roadPose(track, u, z);
+        const body = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(p.x, p.y + 0.45, p.z));
+        const c = world.createCollider(R.ColliderDesc.ball(0.4), body);
+        const g = { kind: 'goat', body, c, u, z, p, state: 'graze', t: this.rand() * 5, dir: this.rand() * 6.28, delay: this.rand() * 0.7, group: h };
+        this.info.set(c.handle, g);
+        this.goats.push(g);
+        made.push(g);
+      }
+    } else if (h.type === 'rockfall') { const f = { ...h, done: start > h.z - 10 }; this.falls.push(f); made.push(f); }
+    return made;
   }
 
   buildBridge(zone) {
@@ -229,7 +324,7 @@ export class Sim {
     dir.normalize();
     const side = v().crossVectors(UP, dir).normalize(), up = v().crossVectors(dir, side);
     const q = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(side, up, dir));
-    const beams = [];
+    const beams = [], made = [];
     for (const s of [-1, 1]) {
       const p = v().lerpVectors(A, B, 0.5).addScaledVector(side, s * 0.98).addScaledVector(up, -0.3);
       const bm = this.fixedBox([0.44, 0.17, len / 2 + 0.6], p, q, 0.8);
@@ -244,8 +339,10 @@ export class Sim {
       Object.assign(pl, { kind: 'plank', weak: this.rand() < (zone.weak ?? 0.25), stress: 0, state: 0, z: p.z });
       this.info.set(pl.c.handle, pl);
       this.planks.push(pl);
+      made.push(pl);
     }
-    this.beams = [...(this.beams || []), ...beams];
+    this.beams.push(...beams);
+    return [...beams, ...made];
   }
 
   addStones(count) {
@@ -668,6 +765,7 @@ export class Sim {
   step(input) {
     const { truck, track, world } = this;
     this.time += DT;
+    if (this.level.endless) this.roll();
     this.horn = Math.max(0, (this.horn || 0) - DT);
     if (input.horn) this.honk();
     const { trailer } = this;
@@ -714,13 +812,18 @@ export class Sim {
     return [B.z0, B.z1].every((z) => { const p = t.toWorld(t.drop * 1.2, 0, z, _a), u = track.uAt(p.x, p.z); return p.z > chute.z0 - 1 && p.z < chute.z1 + 1 && u < chute.u + 1.3; });
   }
 
+  /** The milestones that count: all of them on one of the ten roads, the next one on a road that has no last. */
+  marks() { return this.level.endless ? [(this.passed.at(-1) ?? Math.floor(Math.max(0, this.startZ) / LEG) * LEG) + LEG] : this.level.milestones || []; }
+  /** How far this run has come, in whole metres. */
+  get distance() { return this.progress > this.startZ ? Math.floor(this.progress) : 0; }
+
   judge() {
     const { truck, track } = this;
     const z = clamp(truck.pos.z, 0, track.length), u = track.uAt(truck.pos.x, z);
     this.u = u;
     if (this.state === 'drive') {
       if (z > this.progress && truck.grounded > truck.wheels.length / 3) this.progress = z;
-      for (const m of this.level.milestones || []) if (truck.pos.z > m && truck.grounded > truck.wheels.length / 2 && !this.passed.includes(m)) {
+      for (const m of this.marks()) if (truck.pos.z > m && truck.grounded > truck.wheels.length / 2 && !this.passed.includes(m)) {
         this.passed.push(m);
         if (m > this.startZ + 1) this.emit('milestone', { z: m, stones: this.load.inBed });
       }
@@ -738,6 +841,11 @@ export class Sim {
         truck.body.setSoftCcdPrediction(0.6);
         this.trailer?.body.setSoftCcdPrediction(0.6);
         this.emit('fallen', { over: this.over > 1.6 && below < 5 });
+      }
+      if (this.level.endless) { // an empty bed, with the wheels still on the road, ends the run
+        this.empty = !this.load.inBed && up > 0.5 && truck.grounded > truck.wheels.length / 3 ? (this.empty || 0) + DT : 0;
+        if (this.state === 'drive' && this.empty > 1.6) { this.state = 'done'; this.emit('spent'); }
+        return;
       }
       const inYard = truck.pos.z > track.yard0 + 2;
       if (inYard && !this.atYard) { this.atYard = true; this.emit('yard'); }

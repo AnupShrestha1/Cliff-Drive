@@ -1,12 +1,13 @@
 import { Track, easeLine } from './track.js';
-import { planLeg, hardness } from './planner.js';
+import { planLeg, hardness, LEG } from './planner.js';
 import { rng, noise1, lerp } from './noise.js';
 
 /*
  * One road without an end. It is laid in legs of 100 m, each with its own hazards, and stays laid: a leg never changes once it is there,
  * whichever way it was reached. Like the ten roads it is a plain function of z, so any piece of it can be drawn or driven on by itself.
  */
-export const LEG = 100;
+export { LEG };
+export const PIECE = 25; // metres of ground that are worked out, and stood on, at a time
 const SPARE = 100; // metres either side that a leg's line is solved with, so that neighbours agree where they meet
 const FAR = 1e9; // as good as endless, and still a number that can be counted with
 const LANDS = [{ theme: 'coast' }, { theme: 'monsoon', rain: 0.5, steep: 1.5 }, { theme: 'gorge' }, { theme: 'snow' }];
@@ -28,6 +29,7 @@ export class EndlessTrack extends Track {
     this.last = -1; // the furthest leg whose line is solved
     this.line = new Float64Array(1024);
     this.fits = [];
+    this.sections = new Map();
     const steep = () => { let g = 0; for (let z = 0; z < 130; z++) g = Math.max(g, Math.abs(this.hy(z + 0.5) - this.hy(z - 0.5))); return g; };
     while (steep() > 0.125) for (const w of this.hills) w.a *= 0.955;
     this.extend(0);
@@ -84,6 +86,21 @@ export class EndlessTrack extends Track {
     }
     return true;
   }
+
+  /**
+   * 25 m of one sheet of ground, worked out once for both the physics and the picture. The picture wants a metre more at each end (or the light
+   * would show where two pieces meet); `inner` is the part without it, looking into the same numbers.
+   */
+  section(name, s) {
+    const key = name + s, have = this.sections.get(key);
+    if (have) return have;
+    const z0 = s * PIECE, q = this.sheet(name, z0 - 1, z0 + PIECE + 1), pad = Math.round(1 / q.dz), rows = q.rows - pad * 2, w = q.cols;
+    q.inner = { pos: q.pos.subarray(pad * w * 3, (pad + rows) * w * 3), u: q.u.subarray(pad * w, (pad + rows) * w), idx: q.idx.subarray(0, (rows - 1) * (w - 1) * 6), cols: w, rows, dz: q.dz, z0 };
+    this.sections.set(key, q);
+    return q;
+  }
+  /** Lets go of the pieces that lie outside z0 to z1. */
+  forget(z0, z1) { for (const [k, q] of this.sections) if (q.inner.z0 + PIECE < z0 || q.inner.z0 > z1) this.sections.delete(k); }
 
   // bends grow, and the big ones drift out of step so that no stretch repeats another
   rawX(z) {
