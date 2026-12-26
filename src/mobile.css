@@ -29,11 +29,14 @@
   .touching.tray #hint, .incab.touching.tray #hint, .touching.tray:has(#t-tip:not([hidden])) #hint { top: calc(var(--row) + 80px); } .touching.tray #toast { padding-top: calc(var(--row) + 80px); }
 
   .touching #way { width: calc(100vw - 2 * var(--pad) - 494px); left: calc(var(--pad) + 272px); translate: none; }
+  .touching #trek { left: calc(var(--pad) + 272px + (100vw - 2 * var(--pad) - 494px) / 2); display: grid; grid-template-columns: auto auto; align-content: center; height: 54px; padding-block: 0; font-size: 22px; line-height: .9; gap: 0 16px; }
+  .touching #trek > * { order: 0; } .touching #trek small { font-size: 13px; line-height: 1; } .touching #trek small:empty { display: inline; } .touching #trek em, .touching #trek small:last-child { justify-self: end; } .touching #trek[hidden] { display: none; }
   #t-horn { width: 104px; height: 58px; }
   #t-tip button { width: 78px; height: 88px; }
 }
 @media (max-height: 470px) and (max-width: 700px) {
   .touching #way { display: none; }
+  .touching #trek { grid-template-columns: auto; } .touching #trek em, .touching #trek small:nth-of-type(1) { display: none; } /* room for one column: how far, and how far to the next */
   .touching { --wheel: 146px; }
   #t-tip { right: calc(var(--pad) + 218px); } #t-tip button { width: 70px; height: 79px; }
 }

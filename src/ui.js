@@ -1,6 +1,7 @@
 import { boardOf } from './dash.js';
-import { LEVELS } from './levels.js';
-import { save, store, cash, price, worth, UPGRADES, coatOf, hitched, loaded } from './save.js';
+import { LEVELS, ENDLESS } from './levels.js';
+import { LEG } from './sim/endless.js';
+import { save, store, cash, price, worth, due, UPGRADES, coatOf, hitched, loaded } from './save.js';
 import { PAINTS } from './view/truckview.js';
 import { TRUCKS, truckById } from './sim/trucks.js';
 import { CARGO, cargoById, fullLoad } from './sim/cargo.js';
@@ -24,7 +25,7 @@ const I = {
   flag: '<svg viewBox="0 0 24 24"><path d="M5 2v20" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M7 3h14l-4 5 4 5H7z" fill="#ffc629"/></svg>',
   truck: '<svg viewBox="0 0 30 22"><path d="M1 5h17v10H1zM19 7h6l4 5v3H19z" fill="currentColor"/><g fill="#14181b"><circle cx="6" cy="17" r="3.4"/><circle cx="13" cy="17" r="3.4"/><circle cx="24" cy="17" r="3.4"/></g></svg>',
 };
-const metres = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + ' km' : Math.max(0, Math.round(n / 10) * 10) + ' m');
+const metres = (n) => n.toLocaleString('en-US') + ' m';
 
 /** Everything drawn in HTML. The game tells it what to show; it tells the game what was pressed. */
 export class UI {
@@ -42,7 +43,7 @@ export class UI {
 
   curtain(show, name, tip, bar = false) {
     const c = $('curtain');
-    if (show) { const l = LEVELS.find((q) => q.name === name); if (name) { $('curtain-name').textContent = name; $('curtain-sign').innerHTML = hazard(l?.id); } if (l) c.style.setProperty('--place', `url("${photo(l.id)}")`); if (tip) $('curtain-tip').textContent = tip; c.querySelector('.load').classList.toggle('off', !bar); }
+    if (show) { const l = [...LEVELS, ENDLESS].find((q) => q.name === name); if (name) { $('curtain-name').textContent = name; $('curtain-sign').innerHTML = hazard(l?.id); } if (l) c.style.setProperty('--place', `url("${photo(l.id)}")`); if (tip) $('curtain-tip').textContent = tip; c.querySelector('.load').classList.toggle('off', !bar); }
     c.classList.toggle('up', !show);
     return new Promise((r) => setTimeout(r, show ? 520 : 60));
   }
@@ -53,6 +54,7 @@ export class UI {
     const ticks = Array.from({ length: 9 }, (_, i) => { const a = (-215 + i * 31.25) * (Math.PI / 180), c = Math.cos(a), s = Math.sin(a); return `<path d="M${64 + c * 42} ${64 + s * 42}L${64 + c * 49} ${64 + s * 49}" stroke="#f3f5f6" stroke-width="2.6"/>${i % 2 === 0 ? `<text x="${64 + c * 32}" y="${68 + s * 32}" text-anchor="middle" font-size="13" font-weight="600" fill="#f3f5f6">${i * 5}</text>` : ''}`; }).join('');
     this.hud.innerHTML = `<div class="left"><div class="plate" id="count"><i class="pic"></i><span><b>0</b><small>/0</small></span><em id="cargo">$0</em></div><div id="drops"></div></div>
       <div id="way"><div class="line"></div></div>
+      <div id="trek" class="plate"><b></b><em></em><small></small><small></small></div>
       <div class="right"><button class="knob" id="tray" data-do="tray" aria-label="Truck switches" aria-expanded="false" aria-controls="panel">${I.rockers}</button><button class="knob" data-do="view" title="Camera (C)" aria-label="Change camera">${I.eye}</button><button class="knob" data-do="pause" title="Pause (P)" aria-label="Pause">${I.pause}</button></div>
       <svg id="dial" viewBox="0 0 128 128" font-family="Barlow Condensed"><image href="${art('gauge')}" width="128" height="128"/>${ticks}<text x="64" y="92" text-anchor="middle" font-size="26" font-weight="700" fill="#ffc629" id="gear">1</text><text x="64" y="107" text-anchor="middle" font-size="11.5" font-weight="600" fill="#aeb7bd">km/h</text><g id="needle"><path d="M58 67.500 108 64 58 60.500z" fill="#ffc629"/></g><circle cx="64" cy="64" r="6" fill="#f3f5f6"/></svg>
       <div id="panel" role="group" aria-label="Truck controls">${SWITCHES.map((s) => `<button class="sw" data-sw="${s.id}" title="${s.on} (${s.key})" aria-pressed="false"><span class="rock">${s.icon}</span><span class="tag-">${s.label}</span><kbd>${s.key}</kbd></button>`).join('')}</div>
@@ -62,7 +64,7 @@ export class UI {
     this.panel.addEventListener('pointerdown', (e) => { const b = e.target.closest('.sw'); if (b) { e.preventDefault(); this.act('sw-' + b.dataset.sw); } });
     this.panel.addEventListener('click', (e) => { const b = e.target.closest('.sw'); if (b && e.detail === 0 && e.pointerType === '') this.act('sw-' + b.dataset.sw); });
     this.hud.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) this.act(b.dataset.do); });
-    this.count = $('count'); this.needle = $('needle'); this.gearEl = $('gear'); this.hintEl = $('hint'); this.way = $('way');
+    this.count = $('count'); this.needle = $('needle'); this.gearEl = $('gear'); this.hintEl = $('hint'); this.way = $('way'); this.trek = $('trek');
     const upright = $('turn-it');
     if (canFill()) { upright.hidden = false; upright.addEventListener('click', () => fill()); }
     this.touchEl.innerHTML = `<img id="t-wheel" alt="Steering wheel" draggable="false">
@@ -94,12 +96,15 @@ export class UI {
     if (this.hintText) { const t = this.hintText; this.hintText = null; this.hint(t.keys, t.touch); }
   }
 
-  showHud(on, sim) {
+  /** `run` is what the endless road wants to know about: { earned, best }. */
+  showHud(on, sim, run) {
     this.hud.hidden = !on;
     this.touchEl.hidden = !on || !this.touching;
     if (!on) { $('mirror').hidden = $('mirror2').hidden = true; return; }
     this.shown = {};
-    this.span = sim.track.yard0;
+    this.span = sim.track.yard0; this.run = run;
+    this.endless = !!sim.level.endless;
+    this.way.hidden = this.endless; this.trek.hidden = !this.endless;
     this.count.querySelector('.pic').style.backgroundImage = `url("${art(sim.cargo.id)}")`;
     this.way.querySelectorAll('.ms, .me').forEach((e) => e.remove());
     this.marks = sim.level.milestones.map((z) => { const m = document.createElement('div'); m.className = 'ms'; m.style.left = (z / this.span) * 100 + '%'; this.way.append(m); return { z, m }; });
@@ -130,16 +135,26 @@ export class UI {
   }
 
   frame(sim) {
+    if (this.endless) this.frameTrek(sim);
     const s = this.shown, on = sim.load.inBed, tipped = sim.atYard && sim.load.chute + sim.load.yard > 0, have = tipped ? 'c' + sim.load.chute + '/' + sim.load.yard : on;
-    if (s.have !== have || s.total !== sim.total) { const b = this.count.querySelector('b'); b.textContent = tipped ? sim.load.chute : on; this.count.querySelector('small').textContent = '/' + sim.total; const n = tipped ? sim.load.chute + sim.load.yard * 0.5 : on, flat = price(sim.level, sim.total, sim.cargo.id).flat; $('cargo').textContent = cash(worth(sim.level, n, sim.total, sim.cargo.id)); this.count.classList.toggle('heap', n > flat); s.have = have; s.total = sim.total; }
+    if (!this.endless && (s.have !== have || s.total !== sim.total)) { const b = this.count.querySelector('b'); b.textContent = tipped ? sim.load.chute : on; this.count.querySelector('small').textContent = '/' + sim.total; const n = tipped ? sim.load.chute + sim.load.yard * 0.5 : on, flat = price(sim.level, sim.total, sim.cargo.id).flat; $('cargo').textContent = cash(worth(sim.level, n, sim.total, sim.cargo.id)); this.count.classList.toggle('heap', n > flat); s.have = have; s.total = sim.total; }
     const v = Math.abs(sim.truck.speed) * 3.6, a = Math.round(-215 + Math.min(42, v) * 6.25);
     if (a !== s.a) this.needle.setAttribute('transform', `rotate(${(s.a = a)} 64 64)`); // whole degrees: every change repaints the dial
     const g = sim.truck.gear < 0 ? 'R' : String(sim.truck.gear);
     if (g !== s.gear) this.gearEl.textContent = s.gear = g;
+    if (this.endless) return;
     const at = (clamp(sim.truck.pos.z / this.span, 0, 1) * 100).toFixed(1) + '%';
     if (at !== s.at) this.me.style.left = s.at = at;
-    for (const m of this.marks) { const d = sim.progress >= m.z; if (m.d !== d) { m.d = d; m.m.classList.toggle('done', d); } }
+    if (!this.endless) for (const m of this.marks) { const d = sim.progress >= m.z; if (m.d !== d) { m.d = d; m.m.classList.toggle('done', d); } }
     if (s.yard !== sim.atYard) { s.yard = sim.atYard; $('t-tip').hidden = !sim.atYard; }
+  }
+  /** How far, how much, and what the next milestone is good for. */
+  frameTrek(sim) {
+    const s = this.shown, far = sim.distance, on = sim.load.inBed, n = Math.floor(far / LEG) + 1, { earned, best } = this.run;
+    if (s.on !== on || s.n !== n) { this.count.querySelector('b').textContent = s.on = on; this.count.querySelector('small').textContent = '/' + sim.total; $('cargo').textContent = cash(due(sim.level, (s.n = n), on, sim.total, sim.cargo.id)); this.count.classList.remove('heap'); }
+    if (s.far === far && s.earned === earned) return;
+    s.far = far; s.earned = earned;
+    [metres(far), cash(earned), !best ? '' : far > best ? 'New best' : 'Best ' + metres(best), `Milestone in ${metres(n * LEG - far)}`].forEach((t, i) => { const e = this.trek.children[i]; if (e.textContent !== t) e.textContent = t; });
   }
   /** A boulder went over the side: shake the counter and let its price float away. */
   lose(cost) {
@@ -207,14 +222,14 @@ export class UI {
   }
 
   home(sel) {
-    const l = LEVELS[sel], shut = sel >= save.open, t = truckById(save.truck), c = cargoById(loaded()), haul = fullLoad(l, c.id, (hitched(t.id) ? t.trailer : t).load ?? 1), fresh = this.name !== 'home', at = this.screen.querySelector('.film')?.scrollLeft;
+    const end = sel === LEVELS.length, l = end ? ENDLESS : LEVELS[sel], shut = end ? save.open < 2 : sel >= save.open, t = truckById(save.truck), c = cargoById(loaded()), haul = fullLoad(l, c.id, (hitched(t.id) ? t.trailer : t).load ?? 1), fresh = this.name !== 'home', at = this.screen.querySelector('.film')?.scrollLeft;
     new Image().src = photo(l.id); // for the curtain, should they drive it
     this.show('home', `<div class="home ${fresh ? 'enter' : ''}"><img class="logo" src="${art('logo')}" alt="Cliff Drive">
       <div class="purse">${bank()}${this.touching && canFill() ? `<button class="knob" data-do="fill" aria-label="Full screen" aria-pressed="${filled()}">${I.full}</button>` : ''}<button class="knob" data-do="sound" aria-label="Sound" title="Sound">${this.speaker()}</button></div>
-      <div class="about"><h2 class="big">${l.name}</h2><p class="facts">${shut ? `<span class="fact">${pic('lock')}Finish ${LEVELS[save.open - 1].name}</span>` : `<span class="fact pay" aria-label="Pays up to">${pic('money')}${cash(worth(l, haul, haul, c.id))}</span><span class="fact">${haul} ${haul === 1 ? c.one : c.many}</span>`}</p>
+      <div class="about"><h2 class="big">${l.name}</h2><p class="facts">${shut ? `<span class="fact">${pic('lock')}Finish ${LEVELS[save.open - 1].name}</span>` : end ? `${save.far ? `<span class="fact pay">Best ${metres(save.far)}</span>` : ''}<span class="fact">${haul} ${haul === 1 ? c.one : c.many}</span><span class="fact">One life</span>` : `<span class="fact pay" aria-label="Pays up to">${pic('money')}${cash(worth(l, haul, haul, c.id))}</span><span class="fact">${haul} ${haul === 1 ? c.one : c.many}</span>`}</p>
         <div class="loads" role="group" aria-label="What to carry">${CARGO.map((q) => { const shut = q.open > save.open; return `<button class="${q.id === c.id ? 'on' : ''} ${shut ? 'shut' : ''}" data-do="cargo" data-arg="${q.id}" aria-pressed="${q.id === c.id}" title="${q.name}: ${q.note}" aria-label="${q.name}. ${shut ? 'Locked until ' + LEVELS[q.open - 1].name + ' is open' : q.note}">${pic(q.id)}${shut ? `<img class="bolt" src="${art('lock')}" alt="">` : ''}</button>`; }).join('')}</div></div>
       <div class="act"><button class="word" data-do="shop">${pic('part_tyres')}Workshop</button><button class="go" data-do="drive" data-first ${shut ? 'hidden' : ''}>Drive</button></div>
-      <nav class="film" aria-label="Roads">${LEVELS.map((q, i) => { const shut = i >= save.open; return `<button class="road ${i === sel ? 'on' : ''} ${shut ? 'shut' : ''}" style="--pic:url('${photo(q.id, true)}')" data-do="pick" data-arg="${i}" title="${q.name}" aria-label="${q.name}${shut ? ', locked' : ''}">${shut ? `<img class="bolt" src="${art('lock')}" alt="">` : hazard(q.id) + stars(save.stars[q.id] || 0)}</button>`; }).join('')}</nav></div>`);
+      <nav class="film" aria-label="Roads">${LEVELS.map((q, i) => { const shut = i >= save.open; return `<button class="road ${i === sel ? 'on' : ''} ${shut ? 'shut' : ''}" style="--pic:url('${photo(q.id, true)}')" data-do="pick" data-arg="${i}" title="${q.name}" aria-label="${q.name}${shut ? ', locked' : ''}">${shut ? `<img class="bolt" src="${art('lock')}" alt="">` : hazard(q.id) + stars(save.stars[q.id] || 0)}</button>`; }).join('')}<button class="road far ${end ? 'on' : ''} ${save.open < 2 ? 'shut' : ''}" style="--pic:url('${photo('endless', true)}')" data-do="pick" data-arg="${LEVELS.length}" title="Endless" aria-label="Endless${save.open < 2 ? ', locked' : ''}">${save.open < 2 ? `<img class="bolt" src="${art('lock')}" alt="">` : hazard('endless') + (save.far ? `<b>${metres(save.far)}</b>` : '')}</button></nav></div>`);
     if (at) this.screen.querySelector('.film').scrollLeft = at;
     this.screen.querySelector('.road.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }
@@ -241,14 +256,21 @@ export class UI {
 
   pause() {
     const f = (k, label) => `<button class="word ${save[k] ? '' : 'off'}" data-do="${k}" aria-pressed="${save[k]}">${label}</button>`, taught = this.name === 'pause' && !!this.screen.querySelector('.taught');
-    this.show('pause', `<div class="halt ${taught ? 'taught' : ''}"><img src="${art('goat')}" alt="" draggable="false"><div class="menu"><h2 class="big">Paused</h2><button class="go" data-do="resume" data-first>Keep driving</button><button class="word" data-do="rescue">${ARROW.back}Last milestone</button><button class="word" data-do="again">${ARROW.again}Restart</button><button class="word" data-do="home">${ARROW.out}All roads</button>
+    this.show('pause', `<div class="halt ${taught ? 'taught' : ''}"><img src="${art('goat')}" alt="" draggable="false"><div class="menu"><h2 class="big">Paused</h2><button class="go" data-do="resume" data-first>Keep driving</button>${this.endless ? `<button class="word" data-do="end">${ARROW.out}End this run</button>` : `<button class="word" data-do="rescue">${ARROW.back}Last milestone</button><button class="word" data-do="again">${ARROW.again}Restart</button><button class="word" data-do="home">${ARROW.out}All roads</button>`}
       <div class="flip">${f('sound', 'Sound')}${f('music', 'Radio')}${f('mirror', 'Mirrors')}</div><button class="word" data-keys>${ARROW.keys}Keys</button></div>
-      <div class="keys"><kbd>W</kbd><span>Go</span><kbd>S</kbd><span>Brake, reverse</span><kbd>A D</kbd><span>Steer</span><kbd>Space</kbd><span>Handbrake</span><kbd>E Q</kbd><span>Tip bed</span><kbd>H</kbd><span>Horn</span><kbd>C</kbd><span>Camera</span><kbd>R</kbd><span>Last milestone</span><kbd>M</kbd><span>Mirrors</span>${SWITCHES.map((s) => `<kbd>${s.key}</kbd><span>${s.label}</span>`).join('')}</div></div>`);
+      <div class="keys"><kbd>W</kbd><span>Go</span><kbd>S</kbd><span>Brake, reverse</span><kbd>A D</kbd><span>Steer</span><kbd>Space</kbd><span>Handbrake</span><kbd>E Q</kbd><span>Tip bed</span><kbd>H</kbd><span>Horn</span><kbd>C</kbd><span>Camera</span>${this.endless ? '' : '<kbd>R</kbd><span>Last milestone</span>'}<kbd>M</kbd><span>Mirrors</span>${SWITCHES.map((s) => `<kbd>${s.key}</kbd><span>${s.label}</span>`).join('')}</div></div>`);
   }
 
   gone(sim, from) {
     const lines = ['The crane driver knows you by name.', sim.cargo.over, 'That was the scenic route.', 'The goats saw everything.', 'The mountain wins this one.'];
     this.show('gone', `<div class="gone"><h2 class="big">Over the edge!</h2><p>${lines[save.falls % lines.length]}</p><div class="row"><button class="go" data-do="retry" data-first>${from > 10 ? 'Back to milestone' : 'Try again'}</button><button class="word" data-do="home">${ARROW.out}All roads</button></div></div>`);
+  }
+
+  /** The end of an endless run. `why` is the headline. */
+  ended(why, { far, best, earned }) {
+    this.show('ended', `<div class="paid-out ended"><div class="haul"><h2 class="big">${why}</h2><b class="far">${metres(far)}</b>
+      <div class="chips"><span class="chip ${far > best ? 'new' : ''}">${far > best ? 'New best' : `Best <b>${metres(best)}</b>`}</span></div><span class="bank">${pic('money')}<span id="sum">${cash(earned ? 0 : earned)}</span></span>
+      <button class="go" data-do="again" data-first>Drive again</button><div class="row"><button class="word" data-do="shop">Workshop</button><button class="word" data-do="home">${ARROW.out}All roads</button></div></div></div>`);
   }
 
   slip(level, r, info, next) {

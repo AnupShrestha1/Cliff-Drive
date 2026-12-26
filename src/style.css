@@ -57,6 +57,10 @@ svg { display: block; }
 #way .ms { position: absolute; top: calc(3 * var(--u)); width: calc(10 * var(--u)); height: calc(20 * var(--u)); margin-left: calc(-5 * var(--u)); border-radius: calc(5 * var(--u)) calc(5 * var(--u)) 1px 1px; background: linear-gradient(#aab3b6 38%, #fff 0); box-shadow: 0 0 0 1.5px var(--ink); }
 #way .ms.done { background: linear-gradient(var(--vis) 38%, #fff 0); }
 #way .me { position: absolute; top: calc(-13 * var(--u)); width: calc(54 * var(--u)); height: calc(26 * var(--u)); margin-left: calc(-27 * var(--u)); background: var(--truck) center bottom / contain no-repeat; filter: drop-shadow(0 0 1px #000) drop-shadow(0 1px 2px #000); }
+/* on the endless road there is no end to draw a line to: how far, how much, the best so far and how long until the next pay */
+#trek { position: absolute; top: calc(var(--top) - 2 * var(--u)); left: 50%; translate: -50%; gap: calc(14 * var(--u)); padding-block: 0 calc(1 * var(--u)); font-size: calc(26 * var(--u)); white-space: nowrap; line-height: 1; }
+#trek[hidden], #way[hidden] { display: none; }
+#trek em { order: 2; padding: 0; font-size: 1em; } #trek small { order: 1; font-size: .7em; } #trek small:last-child { order: 3; } #trek small:empty { display: none; }
 #dial { position: absolute; bottom: var(--bot); width: calc(128 * var(--u)); height: calc(128 * var(--u)); filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .4)); }
 #dial.l { left: var(--pad); } #dial.r { right: var(--pad); }
 #hint { position: absolute; left: 50%; bottom: calc(var(--bot) + 6px); translate: -50%; max-width: min(640 * var(--u), 100vw - 330px); text-align: center; font-size: clamp(18px, 21 * var(--u), 32px); color: #fff; border: calc(13 * var(--u)) solid transparent; border-image: var(--btn-dark) 38 fill / 1 stretch; filter: drop-shadow(0 3px 0 rgba(12, 10, 9, .6)); padding: 1px 10px 3px; opacity: 0; transition: opacity .3s; }
@@ -119,5 +123,6 @@ kbd { font: 700 .92em/1 var(--en); display: inline-block; min-width: 1.5em; padd
   .incab.touching #hint { bottom: calc(var(--board, 40vh) + 8px); max-width: 320px; }
   .touching #dial { top: auto; bottom: var(--bot); width: 84px; height: 84px; } .touching #dial.l, .touching #dial.r { left: calc(var(--pad) + var(--wheel) + 12px); right: auto; }
 }
-@media (max-width: 580px) { #way { display: none; } }
+@media (max-width: 580px) { #way { display: none; } #trek small { display: none; } }
+@media (max-width: 420px) { #trek { display: none; } }
 @media (max-height: 470px) and (max-width: 760px) { .touching #hint, .incab.touching #hint { bottom: auto; top: calc(var(--top) + 134 * var(--u)); max-width: 226px; } }

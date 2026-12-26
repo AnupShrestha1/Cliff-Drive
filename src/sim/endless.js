@@ -1,6 +1,7 @@
 import { Track, easeLine } from './track.js';
 import { planLeg, hardness, LEG } from './planner.js';
 import { rng, noise1, lerp } from './noise.js';
+import { ENDLESS } from '../levels.js';
 
 /*
  * One road without an end. It is laid in legs of 100 m, each with its own hazards, and stays laid: a leg never changes once it is there,
@@ -15,7 +16,7 @@ const LANDS = [{ theme: 'coast' }, { theme: 'monsoon', rain: 0.5, steep: 1.5 }, 
 /** The road that belongs to a number. The same number always gives the same road. */
 export function endlessLevel(seed) {
   const r = rng(seed * 6007 + 3), { theme, rain, steep } = LANDS[Math.floor(r() * LANDS.length)];
-  return { id: 'endless', name: 'Endless', hi: 'अनंत', endless: true, ready: true, theme, rain, stones: 60, milestones: [], hazards: [], track: { seed, side: r() < 0.5 ? 1 : -1, ...(steep && { steep }) } };
+  return { ...ENDLESS, endless: true, ready: true, theme, rain, milestones: [], hazards: [], track: { seed, side: r() < 0.5 ? 1 : -1, ...(steep && { steep }) } };
 }
 
 export class EndlessTrack extends Track {

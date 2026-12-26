@@ -1,6 +1,6 @@
 import { cargoById, fullLoad } from './sim/cargo.js';
 const KEY = 'khatra-ghat-1';
-const fresh = () => ({ money: 0, stars: {}, best: {}, open: 1, up: { engine: 0, brakes: 0, tyres: 0, springs: 0, sides: 0 }, paint: 0, paints: [0], truck: 'tipper', trucks: ['tipper'], trailers: [], hitch: {}, coats: {}, cargo: 'stones', sound: true, music: true, mirror: true, view: 'chase', seen: {}, falls: 0, trips: 0 });
+const fresh = () => ({ money: 0, stars: {}, best: {}, open: 1, up: { engine: 0, brakes: 0, tyres: 0, springs: 0, sides: 0 }, paint: 0, paints: [0], truck: 'tipper', trucks: ['tipper'], trailers: [], hitch: {}, coats: {}, cargo: 'stones', sound: true, music: true, mirror: true, view: 'chase', seen: {}, falls: 0, trips: 0, far: 0 }); // far: the best run on the endless road, in metres
 export const save = fresh();
 try {
   const s = JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -28,6 +28,11 @@ export const loaded = () => { const c = cargoById(save.cargo); return c.open <= 
 /** Every boulder, or goat, has its price. The ones on top, the heap above the side boards, are the hard ones to keep and pay double. */
 export function price(level, total = level.stones, cargo = 'stones') { const c = cargoById(cargo), full = fullLoad(level, cargo); return { each: Math.round((level.pay * 1.07 * c.pay * (total > full ? c.pair ?? 1 : 1)) / full), flat: total > 2 ? Math.round(total * 0.6) : total }; }
 export function worth(level, n, total, cargo) { const { each, flat } = price(level, total, cargo); return Math.round(each * (n + Math.max(0, n - flat))); }
+
+/** What milestone number `n` on the endless road pays: more and more for the first twelve, by the share of the load that is still aboard. */
+export const milestonePay = (n, aboard, full = 60, value = 1) => Math.round((Math.min(780, 120 + 60 * (n - 1)) * value * aboard) / full / 10) * 10;
+/** The same for any load: `value` is what all of it is worth against sixty boulders. */
+export const due = (level, n, aboard, total, cargo) => milestonePay(n, aboard, total, worth(level, total, total, cargo) / worth(level, level.stones, level.stones));
 
 /** The delivery report: what a finished trip pays. */
 export function payout(level, { delivered, total, damage, time, falls, cargo }) {

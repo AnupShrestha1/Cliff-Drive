@@ -6,6 +6,12 @@
 const wide = (z, len = 14, amount = 1) => ({ type: 'wide-drop', z: z - len / 2, len, amount });
 const bay = (z, len = 16, amount = 2.4) => ({ type: 'wide-wall', z: z - len / 2, len, amount });
 
+/** The road without an end, as the menus know it. The road itself is made up afresh for every run, in src/sim/endless.js. */
+export const ENDLESS = {
+  id: 'endless', name: 'Endless', hi: 'अनंत', stones: 60, pay: 7000, // here pay only tells what one load is worth against another
+  tip: 'One life. Every milestone pays for what is still in the bed.',
+};
+
 export const LEVELS = [
   {
     id: 'quarry', name: 'Quarry Road', hi: 'खदान रोड', theme: 'coast', pay: 900, par: 85, stones: 60,

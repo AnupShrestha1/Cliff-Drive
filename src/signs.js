@@ -15,6 +15,7 @@ const GLYPH = {
   nala: '<path d="M-26 22V-18L-17-15-12 0 0 8 5 22zM-6-18 1-21 6-15 2-9-5-11zM8-4 16-7 21 0 16 6 9 4zM12 14 19 11 25 17 22 22H12z"/>',
   snow: flake,
   khatra: '<path d="M-6-25H6L3 6H-3z"/><circle cy="16" r="5.6"/>',
+  endless: line('M0 0C-6-11-23-13-23 0S-6 11 0 0 23-13 23 0 6 11 0 0', 6.4),
   fall: '<path d="M-26 24V2H-8L-11 10-6 15-9 24z"/><g transform="translate(6 -4) rotate(42)"><path d="M-15-12H4V3H-15zM6-7H13L17-1V3H6z"/><circle cx="-10" cy="6" r="4"/><circle cx="-1" cy="6" r="4"/><circle cx="12" cy="6" r="4"/></g>',
 };
 const plate = (fill, edge, inside) => `<svg class="hazard" viewBox="0 0 100 100" aria-hidden="true"><rect x="16" y="16" width="68" height="68" rx="8" transform="rotate(45 50 50)" fill="${fill}"/><rect x="20.500" y="20.500" width="59" height="59" rx="5" transform="rotate(45 50 50)" fill="none" stroke="${edge}" stroke-width="3.600"/>${inside}</svg>`;
