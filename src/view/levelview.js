@@ -42,6 +42,16 @@ export class LevelView {
     this.time = 0;
     this.mist = 0;
     this.attach(sim, opts);
+    if (this.props.legs) this.rehearse();
+  }
+
+  /** Draws one of everything that is still to come, once, or the first of each would hold up the picture when it appears. */
+  rehearse() {
+    const all = this.props.sample();
+    this.stage.scene.add(all);
+    this.stage.render();
+    this.stage.scene.remove(all);
+    this.props.free(all);
   }
 
   attach(sim, { paint = 0, sides = 0, truck } = {}) {
@@ -55,6 +65,7 @@ export class LevelView {
     this.stage.scene.add(this.props.root, this.truck.root);
     if (this.trailer) this.stage.scene.add(this.trailer.root);
     if (PHONE) this.lighten();
+    if (this.props.legs) for (const q of this.props.legs.values()) this.dress(q);
     this.lights = this.theme.night;
     this.smashed = false;
     this.snap(); this.snap();
@@ -64,20 +75,32 @@ export class LevelView {
 
   /** For a phone. By day no pixel pays for headlamps nobody can see, and nuts, handles and hooves throw no shadow of their own. */
   lighten() {
-    for (const v of [this.truck, this.trailer, this.props]) v?.root.traverse((o) => {
-      if (o.isLight && !this.theme.night) o.visible = false;
-      if (!o.isMesh || o.isInstancedMesh || !o.castShadow) return;
-      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
-      if (o.geometry.boundingSphere.radius < 0.42) o.castShadow = false;
-    });
+    for (const v of [this.truck, this.trailer, this.props]) if (v) this.thin(v.root);
     // one round shadow a wheel: the tyre's
     for (const v of [this.truck, this.trailer]) for (const k in v?.n) if (k.startsWith('Wheel_')) {
       const parts = [];
       v.n[k].traverse((o) => { if (o.isMesh && o.castShadow) parts.push(o); });
       parts.sort((a, b) => b.geometry.boundingSphere.radius - a.geometry.boundingSphere.radius).slice(1).forEach((o) => { o.castShadow = false; });
     }
+    this.still = this.props.legs ? [] : this.settled(this.props.root);
+  }
+  thin(root) {
+    root.traverse((o) => {
+      if (o.isLight && !this.theme.night) o.visible = false;
+      if (!o.isMesh || o.isInstancedMesh || !o.castShadow) return;
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      if (o.geometry.boundingSphere.radius < 0.42) o.castShadow = false;
+    });
+  }
+  /** Whatever in a group of props will never move. */
+  settled(root) {
     const P = this.props, moves = new Set([...P.goats.map((q) => q.m), ...P.slabs.map((q) => q.m), ...P.milestones.map((q) => q.m), ...P.traffic.filter((q) => q.o.trigger !== undefined).map((q) => q.g)]);
-    this.still = settle(P.root.children.filter((o) => !moves.has(o) && !o.isInstancedMesh)); // instanced things may be the load, which goes along
+    return settle(root.children.filter((o) => !moves.has(o) && !o.isInstancedMesh)); // instanced things may be the load, which goes along
+  }
+  /** The same for a stretch of an endless road that has just been put up. */
+  dress(leg) {
+    leg.to.traverse((o) => { if (o.isMesh) joinGroups(o); });
+    if (PHONE) { this.thin(leg.to); leg.still = this.settled(leg.to); }
   }
 
   drop() {
@@ -111,6 +134,7 @@ export class LevelView {
     else if (e.type === 'milestone') { this.props.passed(e.z); const m = this.props.milestones.find((q) => q.z === e.z); if (m) for (let i = 0; i < 26; i++) fx.add({ x: m.m.position.x, y: m.m.position.y + 1.2, z: m.m.position.z, vx: (Math.random() - 0.5) * 4, vy: 2 + Math.random() * 3, vz: (Math.random() - 0.5) * 4, color: ['#ff8a0c', '#ffc02a', '#e2311f'][i % 3], size: 0.07, grow: 0, life: 1.7, alpha: 1, hard: 1, fall: 4.5, drag: 1.2 }); }
   }
 
+  get flows() { return this.props.legs ? this.props.streams : this.streams; }
   get dust() { return this.theme.snow ? '#e6eaee' : this.theme.wetness ? '#8f6a4c' : this.theme.far === 'coast' ? '#d6c4a0' : '#c9b99d'; }
 
   emit(dt) { // steady dust, spray, smoke and drifting mist
@@ -133,7 +157,7 @@ export class LevelView {
       fx.add({ x: _a.x, y: _a.y, z: _a.z, vy: 0.5, vx: (Math.random() - 0.5) * 0.4 - truck.vel.x * 0.1, vz: (Math.random() - 0.5) * 0.4, color: truck.throttle > 0.7 && truck.rpm < 1500 ? '#4a4642' : '#8b8680', size: 0.1, grow: 0.8, life: 1.1, alpha: 0.04 + truck.throttle * 0.09, drag: 1 });
     }
     if (truck.damage > 50 && Math.random() < dt * 12) { truck.toWorld(0, 1.5, truck.spec.front - 0.15, _a); fx.add({ x: _a.x, y: _a.y, z: _a.z, vy: 1.3, color: '#d9dcdc', size: 0.25, grow: 1.2, life: 1.8, alpha: 0.32 }); }
-    for (const s of this.streams) if (Math.abs(s.z.z - truck.pos.z) < 70 && Math.random() < dt * 14) { const z = s.z.z + s.z.len / 2 + (Math.random() - 0.5) * 2; track.roadPoint(track.halfWall(z) - 0.1, z, _a); fx.puff(_a, 1, 0.4, { color: '#e6eeee', size: 0.4, grow: 0.9, life: 1.3, alpha: 0.32, lift: 1 }); }
+    for (const s of this.flows) if (Math.abs(s.z.z - truck.pos.z) < 70 && Math.random() < dt * 14) { const z = s.z.z + s.z.len / 2 + (Math.random() - 0.5) * 2; track.roadPoint(track.halfWall(z) - 0.1, z, _a); fx.puff(_a, 1, 0.4, { color: '#e6eeee', size: 0.4, grow: 0.9, life: 1.3, alpha: 0.32, lift: 1 }); }
     // cloud drifting through the valley below
     if (this.theme.far !== 'coast' && !this.low && (this.mist -= dt) < 0) {
       this.mist = 0.9;
@@ -148,17 +172,20 @@ export class LevelView {
     const lamps = { braking, lights: this.lights, time: this.time, hazard: hazard || sim.state === 'fallen' };
     this.truck.update(a, sim.truck, lamps);
     this.trailer?.update(a, sim.trailer);
+    const fresh = this.props.legs && this.props.follow();
+    if (fresh) this.dress(fresh);
     this.props.update(a, dt, this.time);
     if (PHONE) {
       const eye = stage.camera.position;
       hideSettled(this.still, eye);
+      if (this.props.legs) for (const q of this.props.legs.values()) hideSettled(q.still, eye);
       for (const q of this.props.goats) if (q.m.visible) q.m.visible = q.m.position.distanceTo(eye) < 130;
       for (const q of [...this.props.slabs, ...this.props.milestones]) q.m.visible = q.m.position.distanceTo(eye) < 130;
       for (const q of this.props.traffic) if (q.o.trigger !== undefined) q.g.visible = q.g.position.distanceTo(eye) < 260;
     }
     this.terrain.update?.(sim.truck.pos.z);
     this.terrain.tick(this.time, stage.camera.position);
-    for (const s of this.streams) s.m.material.uniforms.t.value = this.time;
+    for (const s of this.flows) s.m.material.uniforms.t.value = this.time;
     if (dt > 0) this.emit(dt);
     this.fx.update(dt);
     this.rig.update(dt, this.truck, sim);

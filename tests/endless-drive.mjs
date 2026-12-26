@@ -5,7 +5,7 @@ import { Sim } from '../src/sim/world.js';
 import { Bot } from '../src/sim/bot.js';
 await RAPIER.init();
 const seed = +(process.argv[2] ?? 1), metres = +(process.argv[3] ?? 600), from = +(process.argv[4] ?? 4), { TRUCK, TRAILER, CARGO } = process.env;
-const sim = new Sim(RAPIER, { level: endlessLevel(seed), truck: TRUCK, trailer: !!TRAILER, cargo: CARGO, startZ: from }), bot = new Bot(sim), end = from + metres;
+const sim = new Sim(RAPIER, { level: endlessLevel(seed), truck: TRUCK, trailer: !!TRAILER, cargo: CARGO, startZ: from }), bot = new Bot(sim, { berth: 0.5 }), end = from + metres;
 let steps = 0, worst = 0, ms = 0, over = 0, slowAt = 0, slow = from;
 while (sim.state === 'drive' && sim.truck.pos.z < end && sim.time < metres && bot.still < 25) {
   const s = performance.now(); sim.step(bot.input()); const t = performance.now() - s;

@@ -38,7 +38,12 @@ export function planLeg(n, rand, { theme, last, gradeOver, bendOver, bridgeFits 
     slabs(a, b) { const len = span(7, lerp(9, 16, h)); leg.zones.push({ type: 'slabs', z: spot(a, b, len), len }); return true; },
     bank(a, b) { const len = span(16, 28); leg.zones.push({ type: 'bank', z: spot(a, b, len), len, amount: lerp(0.5, 1, rand() * (0.4 + 0.6 * h)) }); return true; },
     stream(a, b) { leg.zones.push({ type: 'stream', z: spot(a, b, 8), len: 8 }); return true; },
-    slide(a, b) { const len = span(11, 14), z = spot(a, b, DROP_WIDE); leg.zones.push({ type: 'slide', z: z + (DROP_WIDE - len) / 2, len }, { type: 'wide-drop', z, len: DROP_WIDE, amount: 0.8 }); return true; },
+    slide(a, b) { // it leans the truck towards the drop, and so would a bend
+      const len = span(11, 14), z = spot(a, b, DROP_WIDE, bendOver, 1 / 30);
+      if (z === null) return false;
+      leg.zones.push({ type: 'slide', z: z + (DROP_WIDE - len) / 2, len }, { type: 'wide-drop', z, len: DROP_WIDE, amount: 0.8 });
+      return true;
+    },
     mud: (a, b) => slippery('mud', a, b),
     ice: (a, b) => slippery('ice', a, b),
     goats(a, b) { leg.hazards.push({ type: 'goats', z: spot(a, b, 9) + 3, count: whole(3, 5) }); return true; },

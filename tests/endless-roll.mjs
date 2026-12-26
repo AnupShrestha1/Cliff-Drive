@@ -39,15 +39,14 @@ const size = (sim) => ({ bodies: sim.world.bodies.len(), colliders: sim.world.co
   let sim, bridge;
   for (let seed = 1; !bridge; seed++) { sim?.dispose(); sim = make(seed); sim.track.extend(900); bridge = [...sim.track.legs.values()].flatMap((l) => l.zones).find((q) => q.type === 'bridge' && q.z < 700); }
   sim.judge = () => {};
-  const adds = [], drops = [], read = () => { for (const e of sim.events) if (e.type === 'leg') (e.add ? adds : drops).push(e.add ? e.add.n : e.drop); sim.events.length = 0; };
   const n = Math.floor(bridge.z / LEG);
-  carry(sim, bridge.z + 320, 14, read);
-  assert(!sim.legs.has(n), 'the bridge has gone from the world'); assert(drops.includes(n));
+  carry(sim, bridge.z + 320, 14);
+  assert(!sim.legs.has(n), 'the bridge has gone from the world');
   assert.equal(sim.planks.filter((p) => Math.abs(p.z - bridge.z) < 30).length, 0);
   const seen = new Set();
   for (let z = bridge.z + 320; z > bridge.z - 30; z--) {
     const { p, q } = roadPose(sim.track, 0, z); p.y += 0.12;
-    sim.truck.place(p, q); sim.step(still); read();
+    sim.truck.place(p, q); sim.step(still); sim.events.length = 0;
     const at = sim.track.roadPoint(0.98, z, {}), y = sim.track.hy(z) + 6, hit = sim.world.castRay(new RAPIER.Ray({ x: at.x, y, z }, { x: 0, y: -1, z: 0 }), 12, true, undefined, undefined, undefined, undefined, (c) => sim.info.get(c.handle)?.kind !== 'truck');
     assert(hit, `nothing under the wheels at ${(z - bridge.z).toFixed(0)} m from the bridge`);
     const kind = sim.info.get(hit.collider.handle)?.kind;
@@ -55,7 +54,7 @@ const size = (sim) => ({ bodies: sim.world.bodies.len(), colliders: sim.world.co
     if (z > bridge.z + 2 && z < bridge.z + bridge.len - 2) assert.equal(kind, 'plank', `${kind} in the middle of the bridge`);
   }
   assert(seen.has('plank') && seen.has('ground'));
-  assert(adds.filter((a) => a === n).length >= 1, 'the bridge came back');
+  assert(sim.legs.has(n), 'the bridge came back');
   sim.dispose();
   console.log('ok   there again on the way back');
 }

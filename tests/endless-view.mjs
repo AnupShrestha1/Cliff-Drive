@@ -1,11 +1,14 @@
 // The picture of an endless road: no seams, nothing missing, never more of it as the truck goes on, and built in slices too small to feel.
 import assert from 'node:assert/strict';
-import { Texture } from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+import { Texture, Group } from 'three';
 import { A } from '../src/view/assets.js';
 import { sheetGeometry } from '../src/view/terrain.js';
 import { EndlessTerrain } from '../src/view/endlessterrain.js';
 import { themeOf } from '../src/view/levelview.js';
 import { EndlessTrack, endlessLevel } from '../src/sim/endless.js';
+import { Sim } from '../src/sim/world.js';
+import { Props } from '../src/view/props.js';
 for (const n of ['rock', 'rock_n', 'dirt', 'dirt_n', 'grass', 'foliage']) A.tex[n] = new Texture();
 
 { // where two pieces meet, both have the same points and are lit the same way
@@ -54,5 +57,31 @@ for (const [seed, low] of [[2, false], [5, true], [7, false]]) { // drive four k
   assert(over < frames * 0.002, `${over} of ${frames} pictures took over 8 ms`);
   console.log(`ok   seed ${seed}${low ? ' low' : ''}: ${most(3000, 4000, 'meshes')} meshes, ${(most(3000, 4000, 'points') / 1000).toFixed(0)}k points, ${first.toFixed(0)} ms to begin, then ${(total / frames).toFixed(2)} ms a picture, longest ${longest.toFixed(1)}`);
   t.dispose();
+}
+{ // slabs, goats, traffic, bridges and signs come and go with the road, and none stays behind
+  const pen = new Proxy({}, { get: (o, k) => (k in o ? o[k] : k === 'measureText' ? () => ({ width: 10 }) : k === 'getImageData' || k === 'createImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray((w * h || x * y) * 4) }) : k.startsWith?.('create') ? () => ({ addColorStop() {} }) : () => {}), set: (o, k, v) => ((o[k] = v), true) });
+  globalThis.document = { createElement: () => ({ width: 1, height: 1, getContext: () => pen }) };
+  A.gltf.truck_low = { scene: new Group() };
+  await RAPIER.init();
+  for (const seed of [3, 8]) {
+    const sim = new Sim(RAPIER, { level: endlessLevel(seed), stones: 0 }), props = new Props(sim, themeOf(sim.level)), { pos } = sim.truck, most = [0, 0, 0, 0];
+    const drive = (to, v) => {
+      const way = Math.sign(to - pos.z) * v / 60;
+      while ((to - pos.z) * way > 0) {
+        pos.z += way; sim.progress = Math.max(sim.progress, pos.z); sim.roll();
+        for (const s of [...sim.slabs, ...sim.planks]) if (Math.abs(s.p.z - pos.z) < 1 && s.state === 0) s.state = 2; // everything weak gives way under the truck
+        props.snap(); props.follow(); props.update(1, 1 / 60, pos.z);
+        let n = 0; props.root.traverse(() => n++); if (way > 0) { const k = Math.min(3, Math.floor(pos.z / 1000)); most[k] = Math.max(most[k], n); }
+      }
+      for (let i = 0; i < 9; i++) props.follow();
+      const same = (a, b, what) => assert.deepEqual(new Set(a), new Set(b), `${what} seen are not the ${what} there`);
+      same(props.slabs.map((q) => q.s), sim.slabs, 'slabs'); same(props.traffic.map((q) => q.o), sim.vehicles, 'vehicles'); same(props.decks.flatMap((q) => q.planks), sim.planks, 'planks');
+      assert.equal(props.legs.size, sim.legs.size); assert.equal(props.root.children.filter((o) => o.isGroup).length, props.legs.size, 'something was left behind');
+    };
+    drive(4000, 14); drive(3300, 14); drive(3700, 14);
+    assert(most[3] < most[1] * 1.4 + 40, `things pile up: ${most}`);
+    console.log(`ok   seed ${seed}: at most ${most.join(', ')} things by the road in each kilometre`);
+    props.dispose(); sim.dispose();
+  }
 }
 console.log('PASS endless view');

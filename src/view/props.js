@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { stonePoints, STONE_SHAPES, roadPose } from '../sim/world.js';
+import { LEG } from '../sim/endless.js';
+import { VEHICLES } from '../sim/track.js';
 import { rng, clamp } from '../sim/noise.js';
 import { A } from './assets.js';
 import { Pose } from './pose.js';
@@ -60,20 +62,86 @@ export class Props {
     this.slabMat = new THREE.MeshStandardMaterial({ map: A.tex.rock, normalMap: A.tex.rock_n, color: new THREE.Color(theme.rock).lerp(new THREE.Color('#d8c9a8'), 0.4).multiplyScalar(1.12), roughness: 0.92 });
     this.stoneMat = rubbleMaterial({ rock: '#cfc6ba' });
     this.boulderMat = rubbleMaterial(theme);
-    this.buildSlabs();
-    this.buildBridges();
+    this.slabs = []; this.decks = []; this.traffic = []; this.goats = []; this.milestones = []; this.streams = [];
+    const { endless } = sim.level;
+    if (!endless) { this.buildSlabs(sim.slabs); this.buildBridges(sim.planks, sim.beams, sim.track.zones); }
     this.cargo = sim.cargo.id === 'stones' ? null : new CargoView(sim, this.root);
     if (this.cargo) this.stones = this.stoneRef = []; else this.buildStones();
-    this.buildTraffic();
-    this.buildGoats();
-    this.milestones = [];
-    if (!sim.level.endless) { this.buildRoadside(); this.buildYard(); }
+    if (!endless) { this.buildTraffic(sim.vehicles); sim.goats.forEach((g, i) => this.addGoat(g, i)); this.buildRoadside(); this.buildYard(); }
     this.loose = [];
-    this.root.traverse((o) => { if (o.isMesh && !o.userData.noShadow) { o.castShadow = true; o.receiveShadow = true; } });
+    this.root.traverse(shaded);
+    if (endless) this.beginEndless();
   }
 
-  buildSlabs() {
-    this.slabs = this.sim.slabs.map((s, i) => {
+  // ---------------------------------------------------------------- an endless road: what stands along it comes and goes with each 100 m
+  beginEndless() {
+    this.legs = new Map();
+    this.faces = new Map(); // painted boards by what they say: the same few turn up again and again
+    // a lamp more or less and every material has to be made anew, which takes a second. So there is one, and whoever is coming has it
+    this.beam = headlamp();
+    this.root.add(this.beam, this.beam.target);
+    for (const n of this.sim.legs.keys()) this.addLeg(n);
+  }
+  /** Brings what is drawn in line with what is there, one leg at a time. Returns a leg that has just been added. */
+  follow() {
+    for (const [n, q] of this.legs) if (this.sim.legs.get(n) !== q.from) this.dropLeg(n);
+    for (const n of this.sim.legs.keys()) if (!this.legs.has(n)) return this.addLeg(n);
+  }
+  addLeg(n) {
+    const { track } = this.sim, from = this.sim.legs.get(n), { leg, things } = from, to = new THREE.Group(), r = rng(track.seed * 17 + n * 613 + 400), of = (kind) => things.filter((s) => s.kind === kind);
+    const q = { from, to, streams: [], own: [] };
+    this.buildSlabs(of('slab'), to);
+    this.buildBridges(of('plank'), things.filter((s) => s.beam), leg.zones, to);
+    this.buildTraffic(of('vehicle'), to);
+    of('goat').forEach((g, i) => this.addGoat(g, i, to));
+    if (leg.milestone) q.own.push(this.addMilestone(leg.milestone, String(leg.milestone), to));
+    if (r() < 0.75) this.addSlogan(n * LEG + 26 + r() * (LEG - 30), n * 4, to);
+    this.buildWarnings(leg.zones, leg.hazards.filter((h) => h.type === 'rockfall'), to);
+    this.buildWhites(n ? n * LEG : 14, n * LEG + LEG, r, to);
+    for (const z of leg.zones) if (z.type === 'stream') { const m = buildStream(track, z, this.theme); to.add(m); q.streams.push({ m, z }); }
+    this.streams.push(...q.streams);
+    to.traverse(shaded);
+    this.root.add(to);
+    this.legs.set(n, q);
+    return q;
+  }
+  dropLeg(n) {
+    const { from, to, own } = this.legs.get(n), gone = new Set(from.things), left = (list, of) => list.filter((q) => !gone.has(of(q)));
+    this.root.add(this.beam, this.beam.target); // it may have been with someone who is leaving
+    this.slabs = left(this.slabs, (q) => q.s);
+    this.decks = left(this.decks, (q) => q.planks[0]);
+    this.traffic = left(this.traffic, (q) => q.o);
+    this.goats = this.goats.filter((q) => !gone.has(q.g) && (q.m.parent !== this.root || this.sim.goats.includes(q.g) || !this.root.remove(q.m)));
+    this.milestones = this.milestones.filter((q) => q.m.parent !== to);
+    this.streams = this.streams.filter((q) => q.m.parent !== to);
+    this.root.remove(to);
+    this.free(to);
+    for (const t of own) t.dispose();
+    this.legs.delete(n);
+  }
+
+  /** One of everything that may turn up on an endless road, for `LevelView` to draw once behind the curtain. */
+  sample() {
+    const lists = ['slabs', 'decks', 'traffic', 'goats', 'milestones'], real = lists.map((k) => this[k]), { track, truck } = this.sim, to = new THREE.Group();
+    for (const k of lists) this[k] = [];
+    const p = truck.pos.clone(), q = new THREE.Quaternion(), z = 60, cars = Object.entries(VEHICLES).map(([model, h]) => ({ model, h, ground: p, q }));
+    this.buildSlabs([{ h: [0.8, 0.12, 0.9], p, q }], to);
+    this.buildBridges([{ h: [1.7, 0.06, 0.2], p, q, z }], [{ h: [0.4, 0.2, 6], p, q }], [{ type: 'bridge', z, len: 6 }], to);
+    this.buildTraffic([...cars, { ...cars[0], trigger: 0 }], to);
+    this.addGoat({ p, dir: 0 }, 0, to);
+    this.addMilestone(z, '0', to).dispose();
+    for (let i = 0; i < SLOGANS.length; i++) this.addSlogan(z, i * 4, to);
+    this.buildWarnings(['slabs', 'bridge', 'slide', 'ice', 'mud', 'bank'].map((type) => ({ type, z })), [{ z }], to);
+    if (track.def.theme !== 'snow') to.add(buildStream(track, { z, len: 8 }, this.theme));
+    to.add(new THREE.Mesh(stoneShapes()[0], this.boulderMat));
+    to.traverse(shaded);
+    to.traverse((o) => { o.visible = true; o.frustumCulled = false; });
+    lists.forEach((k, i) => { this[k] = real[i]; });
+    return to;
+  }
+
+  buildSlabs(list, to = this.root) {
+    this.slabs.push(...list.map((s, i) => {
       // a broken-edged shelf of rock with the same top as its collider
       const g = new THREE.BoxGeometry(s.h[0] * 2, s.h[1] * 2, s.h[2] * 2, 3, 2, 5).toNonIndexed(), p = g.attributes.position, r = (x, y, z) => { const q = Math.sin(x * 12.9 + y * 37.7 + z * 78.2 + i * 3.1) * 43758.5; return q - Math.floor(q) - 0.5; };
       for (let k = 0; k < p.count; k++) {
@@ -82,46 +150,44 @@ export class Props {
       }
       const m = new THREE.Mesh(boxUV(g, 0.16), this.slabMat);
       m.position.copy(s.p); m.quaternion.copy(s.q);
-      this.root.add(m);
+      to.add(m);
       // the crack that opens when weight sits on it
       const c = new THREE.Mesh(new THREE.PlaneGeometry(s.h[0] * 1.9, s.h[2] * 1.9).rotateX(-Math.PI / 2).translate(0, s.h[1] + 0.006, 0), crackMaterial());
       c.visible = false; c.userData.noShadow = true;
       m.add(c);
       return { s, m, c, pose: null };
-    });
+    }));
   }
 
-  buildBridges() {
-    const { sim } = this;
-    if (!sim.planks.length) return;
-    const g = new THREE.BoxGeometry(2, 2, 2);
-    this.planks = new THREE.InstancedMesh(g, this.wood, sim.planks.length);
-    this.planks.frustumCulled = false;
-    const c = new THREE.Color();
-    sim.planks.forEach((s, i) => {
-      this.planks.setMatrixAt(i, _m.compose(s.p, s.q, _s.set(...s.h)));
+  buildBridges(planks, beams, zones, to = this.root) {
+    if (!planks.length) return;
+    const g = new THREE.BoxGeometry(2, 2, 2), deck = new THREE.InstancedMesh(g, this.wood, planks.length), c = new THREE.Color();
+    deck.frustumCulled = false;
+    planks.forEach((s, i) => {
+      deck.setMatrixAt(i, _m.compose(s.p, s.q, _s.set(...s.h)));
       const k = s.weak ? 0.62 : 0.92 + (i % 5) * 0.05;
-      this.planks.setColorAt(i, c.setRGB(k * (s.weak ? 1.06 : 1), k, k * 0.95));
+      deck.setColorAt(i, c.setRGB(k * (s.weak ? 1.06 : 1), k, k * 0.95));
     });
-    this.root.add(this.planks);
-    for (const b of sim.beams || []) {
+    to.add(deck);
+    this.decks.push({ deck, planks });
+    for (const b of beams) {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, b.h[2] * 2, 9).rotateX(Math.PI / 2), this.dark);
-      for (const x of [-0.22, 0.22]) { const k = m.clone(); k.position.set(x, -0.03, 0).applyQuaternion(b.q).add(b.p); k.quaternion.copy(b.q); this.root.add(k); }
+      for (const x of [-0.22, 0.22]) { const k = m.clone(); k.position.set(x, -0.03, 0).applyQuaternion(b.q).add(b.p); k.quaternion.copy(b.q); to.add(k); }
     }
     // posts and sagging rope along both sides
-    for (const z of sim.track.zones.filter((q) => q.type === 'bridge')) {
+    for (const z of zones.filter((q) => q.type === 'bridge')) {
       for (const s of [-1, 1]) {
         const pts = [], n = Math.round(z.len / 3);
         for (let i = 0; i <= n; i++) {
-          const near = sim.planks.reduce((a, b) => (Math.abs(b.z - z.z - (z.len * i) / n) < Math.abs(a.z - z.z - (z.len * i) / n) ? b : a));
+          const near = planks.reduce((a, b) => (Math.abs(b.z - z.z - (z.len * i) / n) < Math.abs(a.z - z.z - (z.len * i) / n) ? b : a));
           const at = _p.set(s * 1.86, 0.52, 0).applyQuaternion(near.q).add(near.p).clone(), post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 1.25, 6), this.dark);
           post.position.copy(at); post.quaternion.copy(near.q); post.rotateZ(-s * 0.05);
-          this.root.add(post);
+          to.add(post);
           at.y += 0.5;
           if (i) pts.push(pts[pts.length - 1].clone().lerp(at, 0.5).setY((pts[pts.length - 1].y + at.y) / 2 - 0.24));
           pts.push(at);
         }
-        this.root.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 6, 0.022, 5), new THREE.MeshStandardMaterial({ color: '#b49a68', roughness: 1 })));
+        to.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 6, 0.022, 5), new THREE.MeshStandardMaterial({ color: '#b49a68', roughness: 1 })));
       }
     }
   }
@@ -143,16 +209,15 @@ export class Props {
     });
   }
 
-  buildTraffic() {
-    this.traffic = this.sim.vehicles.map((o) => {
-      const g = vehicle(o.model, o.paint, o.h);
+  buildTraffic(list, to = this.root) {
+    this.traffic.push(...list.map((o) => {
+      // every colour is a big picture to paint and to keep, so on an endless road all of a kind share one
+      const g = vehicle(o.model, this.legs ? (this.sim.track.seed + o.model.length) % 4 : o.paint, o.h);
       g.position.copy(o.ground); g.quaternion.copy(o.q);
-      this.root.add(g);
+      to.add(g);
       const r = { o, g, pose: new Pose() };
       if (o.trigger !== undefined) { // moving traffic has its lights on
-        r.beam = new THREE.SpotLight('#ffedc4', 0, 60, 0.5, 0.6, 1.4);
-        r.beam.position.set(0, 1.2, o.h[2] - 0.1); r.beam.target.position.set(0, 0, o.h[2] + 14);
-        g.add(r.beam, r.beam.target);
+        if (!this.beam) { r.beam = headlamp(); mount(r.beam, o, g); }
         r.eyes = [-1, 1].map((s) => { const e = new THREE.Mesh(new THREE.CircleGeometry(0.13, 14), new THREE.MeshBasicMaterial({ color: '#fff3cf' })); e.position.set(s * o.h[0] * 0.72, 1.05, o.h[2] + 0.03); e.userData.noShadow = true; g.add(e); return e; });
       } else { // someone broke down: stones behind the wheels, a cone of branches in front
         const f = o.h[2] + 0.9;
@@ -161,19 +226,15 @@ export class Props {
           st.scale.setScalar(0.13 + i * 0.03);
           _p.set((i - 1) * 0.55, 0.12, s * f).applyQuaternion(o.q).add(o.ground);
           st.position.copy(_p); st.rotation.set(i, i * 2, 0);
-          this.root.add(st);
+          to.add(st);
         }
       }
       return r;
-    });
+    }));
   }
 
-  buildGoats() {
-    this.goats = [];
-    this.sim.goats.forEach((g, i) => this.addGoat(g, i));
-  }
   /** One of the goats on the road, or one that has just left the truck. */
-  addGoat(g, i) {
+  addGoat(g, i, to = this.root) {
     const src = A.gltf.traffic?.scene.getObjectByName('Goat');
     const m = new THREE.Group();
     if (src) {
@@ -185,74 +246,89 @@ export class Props {
       m.add(b);
     }
     m.scale.setScalar(0.9 + (i % 3) * 0.12);
-    this.root.add(m);
+    to.add(m);
     const n = {};
     m.traverse((o) => { if (o.name) n[o.name] = o; if (o.isMesh) o.castShadow = o.receiveShadow = true; });
     this.goats.push({ g, m, n, y: g.dir });
   }
 
-  sign(tex, w, h, z, u, turn = 0, height = 2.1) {
-    const { track } = this.sim, { p, q } = roadPose(track, u, z), g = new THREE.Group();
-    const face = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.045), [this.post, this.post, this.post, this.post, this.post, signMat(tex)]);
+  /** What is painted on a board, ready to be put up. */
+  face(lines, how) {
+    const key = lines.map((l) => l.t).join(' '), have = this.faces?.get(key);
+    if (have) return have;
+    const tex = boardTexture(lines, how), m = signMat(tex);
+    this.own.push(tex);
+    this.faces?.set(key, m);
+    return m;
+  }
+  sign(front, w, h, z, u, turn = 0, height = 2.1, to = this.root) {
+    const { track } = this.sim, { p } = roadPose(track, u, z), g = new THREE.Group();
+    const face = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.045), [this.post, this.post, this.post, this.post, this.post, front]);
     face.position.y = height;
     g.add(face);
     for (const s of [-1, 1]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, height + h / 2 + 0.8, 6), this.post); b.position.set(s * w * 0.32, (height + h / 2 - 0.8) / 2, 0.05); g.add(b); }
     g.position.copy(p);
     g.quaternion.setFromAxisAngle(UP, track.yaw(z) + turn);
-    this.root.add(g);
-    this.own.push(tex);
+    to.add(g);
     return g;
   }
 
-  buildRoadside() {
-    const { track, level } = this.sim, r = rng(track.seed + 400);
-    // milestones double as checkpoints: a rounded stone with a painted face, on the mountain side
-    const shape = new THREE.Shape();
-    shape.moveTo(-0.3, 0); shape.lineTo(-0.3, 0.62); shape.absarc(0, 0.62, 0.3, Math.PI, 0, true); shape.lineTo(0.3, 0); shape.closePath();
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.2, bevelEnabled: true, bevelSize: 0.025, bevelThickness: 0.025, bevelSegments: 2, curveSegments: 14 }).translate(0, -0.05, -0.1);
-    const uv = geo.attributes.uv, pos = geo.attributes.position;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, (pos.getX(i) + 0.325) / 0.65, (pos.getY(i) + 0.075) / 1.04);
-    this.milestones = (level.milestones || []).map((z) => {
-      const tex = milestoneTexture(level.hi, String(Math.round((track.yard0 - z) / 10) * 10)), m = new THREE.Mesh(geo, signMat(tex));
-      const { p } = roadPose(track, track.halfWall(z) - 0.12, z);
-      m.position.copy(p); m.scale.setScalar(1.12);
-      m.quaternion.setFromAxisAngle(UP, track.yaw(z) + Math.PI + track.side * 0.35);
-      this.root.add(m);
-      this.own.push(tex);
-      return { z, m, hop: 0 };
-    });
-    // yellow boards with advice nobody asked for
-    const L = track.yard0, count = Math.max(2, Math.round(L / 130));
-    for (let i = 0; i < count; i++) {
-      const z = 26 + ((i + 0.25 + r() * 0.4) * (L - 50)) / count, text = SLOGANS[(level.track.seed + i * 4) % SLOGANS.length];
-      if (track.gap(z) > 0 || track.zoneSum('stream', z, 4) > 0 || track.zoneSum('slide', z, 4) > 0) continue;
-      const tex = boardTexture([{ t: text[0] }, { t: text[1] }], { w: 640, h: 330, seed: i + 5 });
-      this.sign(tex, 1.9, 0.98, z, track.halfWall(z) + 0.05, track.side * 0.5, 2.35);
+  /** Milestones double as checkpoints: a rounded stone with a painted face, on the mountain side. Returns the painting. */
+  addMilestone(z, text, to = this.root) {
+    const { track, level } = this.sim;
+    if (!this.mile) {
+      const shape = new THREE.Shape();
+      shape.moveTo(-0.3, 0); shape.lineTo(-0.3, 0.62); shape.absarc(0, 0.62, 0.3, Math.PI, 0, true); shape.lineTo(0.3, 0); shape.closePath();
+      const geo = (this.mile = new THREE.ExtrudeGeometry(shape, { depth: 0.2, bevelEnabled: true, bevelSize: 0.025, bevelThickness: 0.025, bevelSegments: 2, curveSegments: 14 }).translate(0, -0.05, -0.1));
+      const uv = geo.attributes.uv, pos = geo.attributes.position;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, (pos.getX(i) + 0.325) / 0.65, (pos.getY(i) + 0.075) / 1.04);
     }
-    // warning triangles before the worst of it
-    const warn = { slabs: 'WEAK EDGE', bridge: 'WEAK BRIDGE', slide: 'LANDSLIP', ice: 'ICE', mud: 'DEEP MUD', bank: 'ROAD TILTS' };
-    for (const q of track.zones) {
-      if (!warn[q.type]) continue;
-      const z = q.z - 12;
-      if (z < 20) continue;
-      const tex = boardTexture([{ t: 'खतरा', k: 1.1, c: '#c0261b' }, { t: warn[q.type] }], { bg: '#efe6d2', border: '#c0261b', w: 480, h: 330, seed: q.z });
-      this.sign(tex, 1.25, 0.86, z, track.halfWall(z) + 0.02, track.side * 0.42, 1.75);
-    }
-    for (const f of this.sim.falls) {
-      const z = f.z - 24, tex = boardTexture([{ t: 'खतरा', k: 1.1, c: '#c0261b' }, { t: 'FALLING ROCKS' }], { bg: '#efe6d2', border: '#c0261b', w: 480, h: 330, seed: 77 });
-      this.sign(tex, 1.25, 0.86, z, track.halfWall(z) + 0.02, track.side * 0.42, 1.75);
-    }
-    // whitewashed stones along the drop where the road is wide enough for anyone to have bothered
-    const white = new THREE.InstancedMesh(stoneShapes()[2], new THREE.MeshStandardMaterial({ map: A.tex.rock, color: '#fff', roughness: 0.9 }), Math.floor(L / 7));
+    const tex = milestoneTexture(level.hi, text), m = new THREE.Mesh(this.mile, signMat(tex));
+    const { p } = roadPose(track, track.halfWall(z) - 0.12, z);
+    m.position.copy(p); m.scale.setScalar(1.12);
+    m.quaternion.setFromAxisAngle(UP, track.yaw(z) + Math.PI + track.side * 0.35);
+    to.add(m);
+    this.milestones.push({ z, m, hop: 0 });
+    return tex;
+  }
+
+  /** A yellow board with advice nobody asked for. */
+  addSlogan(z, i, to = this.root) {
+    const { track } = this.sim, text = SLOGANS[(track.seed + i) % SLOGANS.length];
+    if (track.gap(z) > 0 || track.zoneSum('stream', z, 4) > 0 || track.zoneSum('slide', z, 4) > 0) return;
+    this.sign(this.face([{ t: text[0] }, { t: text[1] }], { w: 640, h: 330, seed: i / 4 + 5 }), 1.9, 0.98, z, track.halfWall(z) + 0.05, track.side * 0.5, 2.35, to);
+  }
+
+  /** Warning triangles before the worst of it. */
+  buildWarnings(zones, falls, to = this.root) {
+    const { track } = this.sim, warn = { slabs: 'WEAK EDGE', bridge: 'WEAK BRIDGE', slide: 'LANDSLIP', ice: 'ICE', mud: 'DEEP MUD', bank: 'ROAD TILTS' };
+    const put = (what, z, seed) => this.sign(this.face([{ t: 'खतरा', k: 1.1, c: '#c0261b' }, { t: what }], { bg: '#efe6d2', border: '#c0261b', w: 480, h: 330, seed }), 1.25, 0.86, z, track.halfWall(z) + 0.02, track.side * 0.42, 1.75, to);
+    for (const q of zones) if (warn[q.type] && q.z - 12 >= 20) put(warn[q.type], q.z - 12, q.z);
+    for (const f of falls) put('FALLING ROCKS', f.z - 24, 77);
+  }
+
+  /** Whitewashed stones along the drop where the road is wide enough for anyone to have bothered. */
+  buildWhites(z0, z1, r, to = this.root) {
+    const { track } = this.sim;
+    this.chalk ||= new THREE.MeshStandardMaterial({ map: A.tex.rock, color: '#fff', roughness: 0.9 });
+    const white = new THREE.InstancedMesh(stoneShapes()[2], this.chalk, Math.ceil((z1 - z0) / 7));
     let n = 0;
-    for (let z = 14; z < L - 4; z += 7) {
+    for (let z = z0; z < z1; z += 7) {
       if (track.slabCut(z) > 0 || track.gap(z) > 0 || track.zoneSum('narrow', z) > 0 || r() < 0.38) continue;
       track.roadPoint(-(track.edge(z) - 0.1), z, _p);
       _q.setFromAxisAngle(UP, r() * 6);
       white.setMatrixAt(n++, _m.compose(_p, _q, _s.setScalar(0.12 + r() * 0.05)));
     }
     white.count = n; white.frustumCulled = false;
-    this.root.add(white);
+    to.add(white);
+  }
+
+  buildRoadside() {
+    const { track, level, falls } = this.sim, r = rng(track.seed + 400), L = track.yard0, count = Math.max(2, Math.round(L / 130));
+    for (const z of level.milestones || []) this.own.push(this.addMilestone(z, String(Math.round((L - z) / 10) * 10)));
+    for (let i = 0; i < count; i++) this.addSlogan(26 + ((i + 0.25 + r() * 0.4) * (L - 50)) / count, i * 4);
+    this.buildWarnings(track.zones, falls);
+    this.buildWhites(14, L - 4, r);
   }
 
   buildYard() {
@@ -292,8 +368,7 @@ export class Props {
     for (const [u, z] of [[8.6, mid - 14], [9.2, mid - 13.2], [8.5, mid - 12.6], [6, track.length - 3], [5.2, track.length - 2.7]]) put('Barrel', u, z, u);
     put('Excavator', track.halfWall(-7) - 1.9, -9.5, track.side * 0.12);
     // the road beyond the yard is shut
-    const shut = boardTexture([{ t: 'रास्ता बंद' }, { t: 'ROAD CLOSED' }], { bg: '#c0261b', fg: '#fff3dc', border: '#fff3dc', w: 640, h: 300, seed: 3 });
-    this.sign(shut, 2.4, 1.1, track.length + 2.5, 0, 0, 1.3);
+    this.sign(this.face([{ t: 'रास्ता बंद' }, { t: 'ROAD CLOSED' }], { bg: '#c0261b', fg: '#fff3dc', border: '#fff3dc', w: 640, h: 300, seed: 3 }), 2.4, 1.1, track.length + 2.5, 0, 0, 1.3);
   }
 
   garland(a, b, n, sag = 0.8) {
@@ -324,7 +399,7 @@ export class Props {
     this.cargo?.snap();
     for (const q of this.stoneRef) if (q.s.body) q.pose.push(q.s.body.translation(), q.s.body.rotation());
     for (const q of this.loose) if (q.s.body) q.pose.push(q.s.body.translation(), q.s.body.rotation());
-    for (const q of this.slabs) if (q.s.state === 2) (q.pose ||= new Pose()).push(q.s.body.translation(), q.s.body.rotation());
+    for (const q of this.slabs) if (q.s.state === 2 && q.s.body) (q.pose ||= new Pose()).push(q.s.body.translation(), q.s.body.rotation());
     for (const q of this.traffic) if (q.o.trigger !== undefined) q.pose.push(q.o.ground, q.o.q);
     this.sim.planks.forEach((s) => { if (s.state === 2) (s.pose ||= new Pose()).push(s.body.translation(), s.body.rotation()); });
   }
@@ -336,19 +411,22 @@ export class Props {
       else q.m.setMatrixAt(q.j, _m.makeScale(0, 0, 0));
     }
     for (const m of this.stones) m.instanceMatrix.needsUpdate = true;
-    for (const q of this.loose) { q.g.visible = !!q.s.body; if (q.s.body) q.pose.read(a, q.g.position, q.g.quaternion); }
+    for (const q of this.loose) { if (q.s.body) q.pose.read(a, q.g.position, q.g.quaternion); else this.root.remove(q.g); }
+    if (this.loose.some((q) => !q.s.body)) this.loose = this.loose.filter((q) => q.s.body);
     for (const q of this.slabs) {
       if (q.pose) q.pose.read(a, q.m.position, q.m.quaternion);
       else if (q.s.state === 1) { const k = Math.min(1, q.s.stress / (this.sim.level.slabTime ?? 1.15)); q.m.position.copy(q.s.p); q.m.position.y -= k * 0.035 + Math.sin(time * 60) * 0.004 * k; q.c.visible = true; q.c.material.opacity = 0.35 + 0.65 * k; }
     }
-    if (this.planks) {
-      this.sim.planks.forEach((s, i) => { if (s.pose) { s.pose.read(a, _p, _q); this.planks.setMatrixAt(i, _m.compose(_p, _q, _s.set(...s.h))); } });
-      this.planks.instanceMatrix.needsUpdate = true;
-    }
+    for (const { deck, planks } of this.decks) planks.forEach((s, i) => { if (s.pose) { s.pose.read(a, _p, _q); deck.setMatrixAt(i, _m.compose(_p, _q, _s.set(...s.h))); deck.instanceMatrix.needsUpdate = true; } });
     for (const q of this.traffic) if (q.o.trigger !== undefined && q.pose.set) {
       q.pose.read(a, q.g.position, q.g.quaternion);
       q.g.position.y += Math.sin(time * 9) * 0.008 * Math.min(1, q.o.speed);
-      q.beam.intensity = q.o.live ? (this.theme.night ? 420 : 30) : this.theme.night && !q.o.live ? 420 : 0;
+      if (q.beam) q.beam.intensity = q.o.live ? (this.theme.night ? 420 : 30) : this.theme.night && !q.o.live ? 420 : 0;
+    }
+    if (this.beam) {
+      const z = this.sim.truck.pos.z, far = (q) => Math.abs(q.o.ground.z - z), q = this.traffic.filter((t) => t.o.live).sort((s, t) => far(s) - far(t))[0];
+      if (q && this.beam.parent !== q.g) mount(this.beam, q.o, q.g);
+      this.beam.intensity = q ? 30 : 0;
     }
     for (const q of this.goats) {
       const { g, m, n } = q, run = g.state === 'run' ? 1 : 0;
@@ -368,11 +446,20 @@ export class Props {
   /** Frees the posts, slabs, ropes and signs built for this trip, or every restart would leave them behind. The modelled things are shared, and stay. */
   dispose() {
     this.own.forEach((t) => t.dispose());
-    const keep = new Set(stoneGeo);
-    for (const g of Object.values(A.gltf)) g?.scene.traverse((o) => { if (o.isMesh) keep.add(o.geometry); });
-    this.root.traverse((o) => { if (o.isInstancedMesh) o.dispose(); if (o.isMesh && !keep.has(o.geometry)) o.geometry.dispose(); });
+    if (this.legs) for (const q of this.legs.values()) q.own.forEach((t) => t.dispose());
+    this.free(this.root);
+    this.mile?.dispose();
+  }
+  free(root) {
+    if (!this.keep) { this.keep = new Set(stoneGeo); for (const g of Object.values(A.gltf)) g?.scene.traverse((o) => { if (o.isMesh) this.keep.add(o.geometry); }); }
+    root.traverse((o) => { if (o.isInstancedMesh) o.dispose(); if (o.isMesh && !this.keep.has(o.geometry) && o.geometry !== this.mile) o.geometry.dispose(); });
   }
 }
+
+const shaded = (o) => { if (o.isMesh && !o.userData.noShadow) { o.castShadow = true; o.receiveShadow = true; } };
+/** The lights of something coming the other way. */
+const headlamp = () => new THREE.SpotLight('#ffedc4', 0, 60, 0.5, 0.6, 1.4);
+function mount(beam, o, g) { beam.position.set(0, 1.2, o.h[2] - 0.1); beam.target.position.set(0, 0, o.h[2] + 14); g.add(beam, beam.target); }
 
 let crackTex;
 function crackMaterial() {

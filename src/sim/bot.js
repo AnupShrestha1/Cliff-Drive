@@ -1,7 +1,8 @@
 import { clamp } from './noise.js';
 /** A careful robot driver, used by the tests to prove that every road can be driven. */
 export class Bot {
-  constructor(sim, { pace = 1 } = {}) { this.sim = sim; this.pace = pace; this.still = 0; }
+  /** `berth`: how many metres more than it needs it leaves beside a parked vehicle, where the road has them to spare. */
+  constructor(sim, { pace = 1, berth = 0 } = {}) { this.sim = sim; this.pace = pace; this.berth = berth; this.still = 0; }
   lane(z) { // where across the road to aim for
     const { track, vehicles } = this.sim;
     let lo = -(track.halfDrop(z) - track.slabCut(z)) + 1.35, hi = track.halfWall(z) - 1.4;
@@ -11,7 +12,7 @@ export class Bot {
       const oz = o.ground.z;
       if (z > oz - o.h[2] - 11 && z < oz + o.h[2] + 6) {
         const u = track.uAt(o.ground.x, oz);
-        if (u > 0) hi = Math.min(hi, u - o.h[0] - 1.25 - 0.28); else lo = Math.max(lo, u + o.h[0] + 1.25 + 0.28);
+        if (u > 0) { hi = Math.min(hi, u - o.h[0] - 1.25 - 0.28); if (this.berth && hi > lo) hi = Math.max((lo + hi) / 2, hi - this.berth); } else lo = Math.max(lo, u + o.h[0] + 1.25 + 0.28);
       }
     }
     if (lo > hi) return (lo + hi) / 2;
@@ -83,7 +84,7 @@ export class Bot {
       if (o.live && !o.parked && z > o.bay - 26) want = 0;
     }
     for (const g of sim.goats) if (!g.quit && g.state !== 'safe' && g.z > z && g.z - z < 28) { inp.horn = true; if (g.z - z < 13) want = 0; }
-    for (const s of sim.loose) if (s.kind === 'boulder' && s.body) { const t = s.body.translation(); if (t.z > z && t.z - z < 14 && Math.hypot(...Object.values(s.body.linvel())) > 1.2) want = 0; }
+    for (const s of sim.loose) if (s.kind === 'boulder' && s.body) { const t = s.body.translation(); if (t.z > z && t.z - z < 14 && t.y < truck.pos.y + 1.2 + Math.max(0, t.z - z - truck.spec.front) * 9 && Math.hypot(...Object.values(s.body.linvel())) > 1.2) want = 0; } // one that landed in the bed comes along for the ride
     const e = want - v;
     if (e > 0) inp.throttle = clamp(e * 0.6 + 0.15, 0, 1);
     else if (e < -0.5 && v > 0.3) inp.brake = clamp(-e * 0.35, 0, 0.8);

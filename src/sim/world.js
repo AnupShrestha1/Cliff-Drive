@@ -221,13 +221,11 @@ export class Sim {
     for (const z of leg.zones) things.push(...this.addZone(z));
     for (const h of leg.hazards) if (h.type === 'parked' || (h.z ?? h.bay) > this.progress) things.push(...this.addHazard(h, 0)); // goats, falling rocks and traffic happen once
     this.legs.set(n, { leg, things });
-    this.emit('leg', { add: leg, things });
   }
   dropLeg(n) {
     if (!this.legs.has(n)) return;
     this.removeThings(this.legs.get(n).things);
     this.legs.delete(n);
-    this.emit('leg', { drop: n });
   }
   removeThings(list) {
     const gone = new Set(list);
@@ -329,6 +327,7 @@ export class Sim {
       const p = v().lerpVectors(A, B, 0.5).addScaledVector(side, s * 0.98).addScaledVector(up, -0.3);
       const bm = this.fixedBox([0.44, 0.17, len / 2 + 0.6], p, q, 0.8);
       this.info.set(bm.c.handle, { kind: 'plank', beam: true });
+      bm.beam = true;
       beams.push(bm);
     }
     const n = Math.round(len / 0.5);
