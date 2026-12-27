@@ -18,6 +18,20 @@ export const ENDLESS = {
   tip: 'One life. Every milestone pays for what is still in the bed.',
 };
 
+/**
+ * The driving lesson: a wide, short road that is not one of the ten. `places` says where its lessons are (src/lesson.js): the first bump, the parked truck,
+ * and where the hill begins and ends. The holes are dug by hand, so they are where the lesson says.
+ */
+export const LESSON = {
+  id: 'lesson', name: 'Driving lesson', hi: 'पहला दिन', theme: 'coast', pay: 0, par: 200, stones: 30, cargo: 'stones',
+  tip: 'Nothing here can go wrong for long.',
+  track: { seed: 11, length: 360, half: 3.5, bends: [[8, 150], [1, 62]], hills: [[1.4, 170]], rough: 0.7,
+    holes: [[0, -1.2, 0.9], [4, 1.1, 0.95], [9, -0.6, 1], [13, 1.3, 0.9], [18, 0.2, 1.05], [23, -1.1, 0.95]].map(([z, u, r]) => ({ z: 112 + z, u, r, d: 0.15 })),
+    ramps: [{ z: 206, len: 86, grade: -0.15 }], zones: [], places: { bumps: 112, truck: 172, hill: 212, end: 290 } },
+  hazards: [{ type: 'parked', kind: 'tipper', z: 172, paint: 1, gap: 3.9 }],
+  milestones: [],
+};
+
 export const LEVELS = [
   {
     id: 'quarry', name: 'Quarry Road', hi: 'खदान रोड', theme: 'coast', pay: 900, par: 85, stones: 60, cargo: 'stones',

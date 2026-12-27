@@ -5,7 +5,7 @@ import { Pose } from './pose.js';
 import { PHONE } from '../device.js';
 import { join, whole } from './onepiece.js';
 import { CabView, seatOf, takeWipers } from './cabview.js';
-import { bend, blow, markParts, pieces, practise, room } from './dents.js';
+import { bend, blow, layers, markParts, pieces, practise, room } from './dents.js';
 
 const AREA = { cab: [0, 1290, 484, 368], body: [492, 1290, 484, 368] }; // painted areas of the truck's texture
 export const PAINTS = [
@@ -67,6 +67,7 @@ export function trafficTipper(paint) {
 }
 
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
+const SOFT = ['Cab', 'Glass', 'Bumper', 'TipperBody', 'Tailgate', 'Door_L', 'Door_R', 'Mirror_L', 'Mirror_R', 'Chassis']; // what a blow can bend
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _d = new THREE.Vector3(), _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 
 /** The player's truck: draws whatever state the physics is in, plus dents, lamps and lost parts. */
@@ -123,6 +124,7 @@ export class TruckView {
     this.eye = seatOf(spec.id);
     this.cab = new CabView(this);
     practise(pieces(this.n.Cab)[0]);
+    for (const name of SOFT) if (this.n[name]) layers(pieces(this.n[name])); // now, and not at the first blow
     this.w = null;
     this.tilt = this.gate = this.steer = 0;
     this.lost = new Map();
@@ -219,10 +221,12 @@ export class TruckView {
     if (!hit) return;
     this.root.updateMatrixWorld(true);
     const home = _m.copy(this.root.matrixWorld).invert(), cab = this.cab && ((p) => (this.cab.shields(p) ? 0 : 1));
-    for (const name of this.soft || ['Cab', 'Glass', 'Bumper', 'TipperBody', 'Tailgate', 'Door_L', 'Door_R', 'Mirror_L', 'Mirror_R', 'Chassis']) {
+    for (const name of this.soft || SOFT) {
       const node = this.n[name];
       if (!node?.visible) continue;
-      for (const o of pieces(node)) if (bend(o, _m2.multiplyMatrices(home, o.matrixWorld), local, dir, hit, room(name, dir), name === 'Cab' || name === 'Glass' ? cab : null) && room(name, dir) < 0.2) this.bedDented = true;
+      const list = pieces(node);
+      layers(list);
+      for (const o of list) if (bend(o, _m2.multiplyMatrices(home, o.matrixWorld), local, dir, hit, room(name, dir), name === 'Cab' || name === 'Glass' ? cab : null) && room(name, dir) < 0.2) this.bedDented = true;
     }
   }
 

@@ -12,7 +12,7 @@ export class Input {
     this.touch = { steer: 0, go: 0, stop: 0, horn: false, tip: 0 };
     this.onTap = () => {};
     this.pad = {};
-    this.used = 'keys';
+    this.used = 'keys'; // what the driver last had in their hands: keys, touch, pad, or sony for a pad with other names on it
     this.paddles = false; // the shoulder buttons change gear instead of tipping the bed
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl+R and friends belong to the browser
@@ -26,6 +26,7 @@ export class Input {
     });
     addEventListener('keyup', (e) => { const h = HOLD[e.code]; if (h) this.held.delete(h); });
     addEventListener('blur', () => this.clear());
+    addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.used = 'touch'; }, true);
   }
   clear() { this.held.clear(); Object.assign(this.touch, { steer: 0, go: 0, stop: 0, horn: false, tip: 0 }); }
 
@@ -39,6 +40,7 @@ export class Input {
     const g = [...(navigator.getGamepads?.() || [])].find((p) => p && p.connected && p.buttons.length > 9);
     if (g) {
       const b = (i) => g.buttons[i]?.value || 0, x = g.axes[0] || 0;
+      if (Math.abs(x) > 0.3 || g.buttons.some((q) => q.value > 0.3)) this.used = /054c|sony|playstation|dualsense|dualshock/i.test(g.id) ? 'sony' : 'pad';
       if (Math.abs(x) > 0.12) out.steer = -Math.sign(x) * ((Math.abs(x) - 0.12) / 0.88) ** 1.4;
       out.throttle = Math.max(out.throttle, b(7)); out.brake = Math.max(out.brake, b(6));
       out.hand ||= b(1) > 0.5; out.horn ||= b(0) > 0.5;

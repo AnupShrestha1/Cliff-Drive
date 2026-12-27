@@ -103,7 +103,7 @@ def lock():
     shoot('lock', 260, 300, 0, .06, 1.42)
 
 def rig(name, model, z=1.45, wide=7.7):
-    O.import_scene.gltf(filepath=os.path.join(ME, '../../public/models/%s.glb' % model))
+    O.import_scene.gltf(filepath=os.path.join(ME, '../truck/truck.glb' if model == 'truck' else '../trucks/trailers/%s.glb' % model[8:] if model.startswith('trailer_') else '../trucks/%s/truck.glb' % model))
     sun = D.lights.new('s', 'SUN'); sun.energy = 4; so = D.objects.new('s', sun); so.rotation_euler = (math.radians(42), 0, math.radians(-34)); C.collection.objects.link(so)
     at = Vector((0, -.1, z)); p = at + Vector((-11, -13, 3.6)); q = (at - p).to_track_quat('-Z', 'Z' if False else 'Y')
     shoot(name, 640, 400, cam=Matrix.Translation(p) @ q.to_matrix().to_4x4(), wide=wide)

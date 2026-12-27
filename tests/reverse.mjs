@@ -14,6 +14,7 @@ for (const level of LEVELS.filter((l, i) => only === undefined || String(i) === 
   if (t.grounded < t.wheels.length) { console.log('skip', level.id.padEnd(8), z, 'backed off the road before letting go'); sim.dispose(); continue; }
   let rest = null;
   for (let s = 0.5; s <= 6; s += 0.5) { run(0.5); speeds.push(t.speed.toFixed(1)); if (rest === null && Math.abs(t.speed) < 0.1) rest = s; }
+  // Known and accepted: TRUCK=rocket fails at khatra 200, where it needs 3 s. Its brakes ease off just before it has stopped, and it was decided to leave them so. Do not loosen this for it.
   const ok = from < -1 && rest !== null && rest <= 2.5 && Math.abs(t.speed) < 0.1;
   if (!ok) bad++;
   console.log(ok ? 'ok  ' : 'FAIL', level.id.padEnd(8), z, 'let go at', from.toFixed(1), '|', speeds.join(' '), '| rest', rest, 'rolled', t.pos.distanceTo(p).toFixed(1), 'climbed', (t.pos.y - y).toFixed(1));

@@ -4,12 +4,12 @@ import os
 from PIL import Image, ImageOps
 S, D, R = 'assets-src/menu/', 'public/ui/', 'public/roads/'
 os.makedirs(R, exist_ok=True)
-SIZE = dict(logo=760, btn_go=616, btn_dark=416, btn_red=416, rim=208, star=170, star_no=170, lock=120, money=150, part_engine=260, part_brakes=260, part_tyres=260, part_springs=260, part_sides=260, truck_tipper=360, truck_hauler=360, truck_euro=360, truck_longnose=360, truck_trike=360, truck_rocket=360, truck_army=360, truck_twelve=360, truck_electric=360, truck_dumper=360)
+SIZE = dict(logo=760, btn_go=616, btn_dark=416, btn_red=416, star=170, star_no=170, lock=120, money=150, part_engine=260, part_brakes=260, part_tyres=260, part_springs=260, part_sides=260, truck_tipper=360, truck_hauler=360, truck_euro=360, truck_longnose=360, truck_trike=360, truck_rocket=360, truck_army=360, truck_twelve=360, truck_electric=360, truck_dumper=360)
 made = []
 def out(im, path, q): im.save(path, quality=q, method=6); made.append(path)
 for n, w in SIZE.items():
     im = Image.open(f'{S}{n}.png').convert('RGBA')
-    if not n.startswith(('btn', 'rim')): im = im.crop(im.getbbox())
+    if not n.startswith('btn'): im = im.crop(im.getbbox())
     out(im.resize((w, round(im.height * w / im.width)), Image.LANCZOS), f'{D}{n}.webp', 88)
 # the dashboard goat, head on shoulders, as one picture (from the painted dashboard the game once had)
 b, h = (Image.open(f'assets-src/dash/{n}.png').convert('RGBA') for n in ('goat_body', 'goat_head'))

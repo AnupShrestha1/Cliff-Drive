@@ -1,0 +1,42 @@
+/* The driving lesson. One line of words along the top, against the sky, and the control it talks about lit up. Loaded last. */
+#teach { position: fixed; z-index: 5; pointer-events: none; left: 50%; top: calc(var(--top) + 2 * var(--u)); translate: -50%; display: grid; gap: calc(7 * var(--u)); width: max-content; max-width: calc(100vw - 420 * var(--u)); padding: calc(9 * var(--u)) calc(20 * var(--u)) calc(11 * var(--u)); border-radius: calc(12 * var(--u)); background: rgba(20, 24, 27, .84); text-align: center; animation: teach .22s ease-out; }
+#teach b { font: 800 calc(34 * var(--u))/1.08 var(--en); color: #fff; text-wrap: balance; }
+#teach kbd { font-size: .86em; }
+#teach i { height: calc(5 * var(--u)); border-radius: 9px; background: linear-gradient(90deg, var(--vis) calc(100% * var(--n)), rgba(255, 255, 255, .22) 0); }
+#teach.good { background: #2f7d3b; } #teach.good b { display: inline-flex; align-items: center; gap: .3em; } #teach.good svg { width: .95em; height: .95em; }
+@keyframes teach { from { opacity: 0; transform: translateY(-10px); } }
+#blink { position: fixed; inset: 0; z-index: 8; background: #0f0b09; opacity: 0; pointer-events: none; transition: opacity .24s; } #blink.shut { opacity: 1; }
+
+/* nothing is on the screen before it is needed */
+.school #way, .school #cargo, .school #t-horn, .school:has(#shift[hidden]) #box { display: none; }
+.school:not(.has-look) #hud [data-do="view"], .school:not(.has-switches) #tray { display: none; }
+.school:not(.has-load) #count, .school:not(.has-switches) #panel { visibility: hidden; }
+.school #panel { top: calc(var(--top) + 84 * var(--u)); }
+.school #toast { padding-top: calc(var(--top) + 176 * var(--u)); } .school #toast div { font-size: clamp(24px, 3vw, 38px); }
+
+/* the control to use now */
+.lit { animation: lit .85s ease-in-out infinite alternate; }
+@keyframes lit { from { filter: drop-shadow(0 0 3px #ffc629); } to { filter: brightness(1.45) drop-shadow(0 0 4px #ffc629) drop-shadow(0 0 9px #ffc629) drop-shadow(0 0 16px #ffb000); } }
+#t-wheel.lit, #t-go.lit, #t-stop.lit { opacity: 1 !important; }
+.mirror.lit { animation-name: lit-mirror; } @keyframes lit-mirror { from { filter: none; } to { filter: brightness(3.4) sepia(1) saturate(7); } } /* the housing turns gold; a glow would fill in the glass */
+.knob.lit, .sw.lit { animation: lit-knob .85s ease-in-out infinite alternate; border-radius: 9px; } @keyframes lit-knob { from { box-shadow: 0 0 0 2px #ffc629; } to { box-shadow: 0 0 0 5px #ffc629, 0 0 18px 4px #ffc629; } }
+@media (prefers-reduced-motion: reduce) { .lit, .knob.lit, .sw.lit { animation-duration: 0s; animation-fill-mode: forwards; } #teach { animation: none; } }
+
+/* phones: the words take the free middle of the top strip, and step down under it while the switches are out. Sizes follow mobile.css */
+@media (max-height: 599px) {
+  .touching #teach { top: calc(var(--top) - 1px); padding: 4px 13px 6px; gap: 3px; border-radius: 8px; max-width: calc(100vw - 2 * var(--pad) - 220px); }
+  .touching #teach b { font-size: 21px; line-height: 1; } .touching #teach i { height: 4px; }
+  .touching.has-load #teach { left: calc((100vw - 40px) / 2); max-width: calc(100vw - 2 * var(--pad) - 256px); } .touching.has-load #teach b { font-size: 20px; }
+  .touching.tray #teach { left: 50%; top: calc(var(--row) + 9px); max-width: calc(100vw - 2 * var(--pad) - 190px); }
+  .school.touching #count { max-width: 106px; }
+  .school.touching #panel { top: calc(var(--top) - 2px); right: calc(var(--pad) + 156px); }
+  .school.touching #toast, .school.touching.tray #toast { padding-top: calc(var(--row) + 56px); }
+  .school.touching.incab #dial { display: block; }
+}
+
+/* the first screen, and the last */
+.welcome .about { bottom: calc(var(--bot) + 40 * var(--m)); max-width: 48vw; } .welcome .act { bottom: calc(var(--bot) + 34 * var(--m)); align-items: center; } .welcome .act .word { font-size: calc(30 * var(--m)); }
+.plate-l { width: calc(120 * var(--m)); height: calc(120 * var(--m)); border-radius: calc(14 * var(--m)); background: #fff; display: grid; place-items: center; box-shadow: 0 calc(5 * var(--m)) 0 #15100d; rotate: -6deg; } .plate-l b { font: 800 calc(110 * var(--m))/1 var(--en); color: #c0261b; }
+.passed .haul > .big { display: block; font-size: calc(72 * var(--m)); }
+.learn { display: inline-flex; align-items: center; gap: .5em; white-space: nowrap; } .learn b { background: #fff; color: #c0261b; border-radius: 3px; padding: .08em .34em .1em; line-height: 1; }
+@media (max-aspect-ratio: 1/1) { .welcome .about { bottom: calc(var(--bot) + 170 * var(--m)); max-width: none; } }

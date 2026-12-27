@@ -4,6 +4,7 @@ import { PIECE } from '../sim/endless.js';
 import { groundMaterial, sheetWork, valleyWork, waterMesh, Flora } from './terrain.js';
 import { hideFar } from './chunks.js';
 import { PHONE } from '../device.js';
+import { PICTURES, START } from './quality.js';
 
 /*
  * The cliffs of a road without an end. Near the truck the ground is as fine as on the ten roads; further off, where the haze has begun, it is
@@ -17,9 +18,9 @@ const SPROUT = [165, 235], RISE = [480, 600]; // whatever is new begins as nothi
 const FEW = { road: 8, drop: 4, wall: 4 }; // rows of ground worked out in one go
 
 export class EndlessTerrain {
-  constructor(track, theme, { low = false, z = 0 } = {}) {
-    Object.assign(this, { track, theme, root: new THREE.Group(), mat: groundMaterial(theme, low), waterY: theme.waterY });
-    this.flora = new Flora(theme, low, SPROUT);
+  constructor(track, theme, { look = PICTURES[START], z = 0 } = {}) {
+    Object.assign(this, { track, theme, root: new THREE.Group(), mat: groundMaterial(theme, look), waterY: theme.waterY });
+    this.flora = new Flora(theme, look, SPROUT);
     this.water = waterMesh(track, theme, this.waterY);
     this.root.add(this.water);
     /** What stands there now, by number along the road: fine ground (25 m), rough ground (50 m), plants (50 m) and the far side (200 m). */

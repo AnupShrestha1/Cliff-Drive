@@ -1,10 +1,8 @@
 import * as THREE from 'three';
 import { buildSky } from './terrain.js';
 import { PHONE } from '../device.js';
+import { FIXED, MOST, PICTURES, dots, Pace, remember, remembered, START } from './quality.js';
 import { smooth } from '../sim/noise.js';
-
-// by quality, lightest first: the finest pixels we draw, the size of the shadow map, and how far from the truck shadows reach
-const TIER = PHONE ? { pixel: [1, 1.3, 1.6], shadow: [768, 1024, 1024], half: [15, 16, 18] } : { pixel: [1, 1.35, 1.75], shadow: [1024, 1536, 2048], half: [16, 20, 24] };
 
 /** The renderer, the light and the air. One stage lives for the whole visit; levels come and go on it. */
 export class Stage {
@@ -37,18 +35,17 @@ export class Stage {
     quad.frustumCulled = false;
     this.glassScene.add(quad);
     this.frame = 0;
-    this.quality = 2; // 2 full, 1 lighter, 0 lightest
     this.pixel = 1;
     this.slow = 0;
-    this.setQuality(PHONE ? 1 : 2);
+    this.pace = PHONE && FIXED === null ? new Pace({ top: MOST, ...remembered() }) : null;
+    this.setQuality(FIXED ?? this.pace?.level ?? START);
     this.resize();
   }
 
   setQuality(q) {
-    this.quality = q;
-    const size = TIER.shadow[q], half = TIER.half[q], s = this.sun.shadow;
-    s.mapSize.set(size, size);
-    if (s.map) { s.map.dispose(); s.map = null; }
+    this.quality = q; // the lightest is 0: see quality.js
+    const { shadow: size, half } = PICTURES[q], s = this.sun.shadow;
+    if (s.mapSize.x !== size || !PHONE) { s.mapSize.set(size, size); if (s.map) { s.map.dispose(); s.map = null; } }
     Object.assign(s.camera, { left: -half, right: half, top: half, bottom: -half, near: 1, far: 120 });
     s.camera.updateProjectionMatrix();
     this.half = half;
@@ -58,8 +55,7 @@ export class Stage {
   resize(w = innerWidth, h = innerHeight) {
     this.w = Math.max(1, w);
     this.h = Math.max(1, h);
-    const cap = TIER.pixel[this.quality];
-    this.pixel = Math.min(devicePixelRatio || 1, cap);
+    this.pixel = dots(this.quality, this.w, this.h, devicePixelRatio || 1);
     this.renderer.setPixelRatio(this.pixel);
     this.renderer.setSize(this.w, this.h, false);
     this.camera.aspect = this.w / this.h;
@@ -177,12 +173,22 @@ export class Stage {
     });
   }
 
+  /** Behind the shutter a phone that did well may go up a level. */
+  rise() { if (this.pace?.up()) this.follow(); }
+  follow() { this.setQuality(this.pace.level); remember(this.pace); return true; }
+
   /**
    * Steps quality down while the machine cannot keep up. Screens show 60, 30 or 20 pictures a second and nothing in between, so one step often
    * looks like no help at all: judge only once every step has been tried, and go back up if even the lightest is no faster (a 30 Hz screen, say).
-   * Returns true when it changed something.
+   * Returns true when it changed something. Phones have their own way of choosing: Pace, in quality.js.
    */
-  watch(ms) {
+  watch(ms, work, calm) {
+    if (PHONE) {
+      const p = this.pace, back = p?.back;
+      if (p?.frame(ms, work, calm)) return this.follow();
+      if (p && p.back !== back) remember(p); // it goes back later, but if the player leaves now, that is where the next visit starts
+      return false;
+    }
     if (this.settled) return false;
     this.long = ms > 120 ? (this.long || 0) + 1 : 0;
     if (this.long && this.long < 6) return false; // one long frame is a hiccup; a row of them is a very slow machine
@@ -197,7 +203,7 @@ export class Stage {
     this.first ||= { avg, quality: this.quality };
     if (this.quality > 0) { this.setQuality(this.quality - 1); return true; }
     this.settled = true;
-    if (avg < this.first.avg * 0.87 || PHONE) return false; // a phone stays light: it runs cooler for it
+    if (avg < this.first.avg * 0.87) return false;
     this.setQuality(this.first.quality);
     return true;
   }

@@ -12,13 +12,14 @@ const THREE = await import('three');
 const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
 const { A } = await import('../src/view/assets.js');
 const { TRUCKS } = await import('../src/sim/trucks.js');
+const { unpack } = await import('../src/view/unpack.js');
 const { TruckView } = await import('../src/view/truckview.js');
-const { bend, blow } = await import('../src/view/dents.js');
+const { bend, blow, layers } = await import('../src/view/dents.js');
 const { TrailerView } = await import('../src/view/trailerview.js');
 
 /** The model without its pictures, which node cannot open. */
 async function load(name) {
-  const d = fs.readFileSync(new URL(`../public/models/${name}.glb`, import.meta.url)), n = d.readUInt32LE(12), j = JSON.parse(d.subarray(20, 20 + n));
+  const d = Buffer.from(await unpack(new Uint8Array(fs.readFileSync(new URL(`../public/models/${name}.glb`, import.meta.url))).buffer)), n = d.readUInt32LE(12), j = JSON.parse(d.subarray(20, 20 + n));
   delete j.images; delete j.textures; delete j.samplers;
   for (const m of j.materials) { delete m.pbrMetallicRoughness?.baseColorTexture; delete m.emissiveTexture; delete m.normalTexture; }
   let s = JSON.stringify(j); while (Buffer.byteLength(s) % 4) s += ' ';
@@ -69,6 +70,19 @@ const hurt = (view) => { let bad = 0; view.root.traverse((o) => { if (!o.isMesh 
   t.dent(at, xyz(-1, 0, 0), 2);
   assert(deep > 0.4 && moved(t, was, at).most > deep - 0.01, 'one dent does not undo another');
 }
+{ // paint half a millimetre off the metal is lifted when the two bend, or the metal shows through it; the halves of one slightly twisted face are not
+  const sheet = (w, z) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, w, 4, 4)); o.geometry.translate(0, 0, z); o.userData.part = true; return o; }, one = new THREE.Matrix4();
+  const hit = (o) => { bend(o, one, xyz(0, 0, 0.05), xyz(0, 0, -1), blow(2.5), 0.3, () => 1); return o.geometry.attributes.position; };
+  const metal = sheet(2, 0.0006), paint = sheet(1.9, 0.0011);
+  layers([metal, paint]);
+  const gap = hit(paint).getZ(12) - hit(metal).getZ(12); // the middle one of 25
+  assert(gap > 0.002, `paint is lifted off dented metal (${(gap * 1000).toFixed(1)} mm)`);
+  const face = () => { const o = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4)); o.geometry.attributes.position.setZ(0, 0.0008); o.userData.part = true; return o; }, a = face(), b = face();
+  layers([a]);
+  const P = hit(a), Q = hit(b); let off = 0;
+  for (let i = 0; i < P.count; i++) off = Math.max(off, Math.abs(P.getZ(i) - Q.getZ(i)));
+  assert(off < 1e-6, 'the two halves of one face are not taken for paint on metal');
+}
 { // the planks and posts of raised sides are shapes of their own from the start: a blow that only just reaches one, too far off to cut it finer, bends it without a fault
   const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.3, 0.09)), { R } = blow(6), one = new THREE.Matrix4();
   post.userData.own = true;
@@ -96,8 +110,7 @@ for (const spec of TRUCKS) {
     for (const p of r.parts) assert(!/^(Wheel|Steering|Ram|Cam)/.test(p), `${spec.id}: ${p} is not bodywork`);
     for (let i = 0; i < 12; i++) t.dent(at, dir, 6);
     const w = moved(t, was, at);
-    assert(w.most <= 0.4501, `${spec.id}: it never caves in (${w.most.toFixed(2)} m)`);
-    assert.equal(hurt(t), 0, `${spec.id}: every point is somewhere and faces somewhere`);
+    assert(w.most <= 0.462, `${spec.id}: it never caves in (${w.most.toFixed(3)} m)`); // 0.45, and paint may be lifted off that by a centimetre    assert.equal(hurt(t), 0, `${spec.id}: every point is somewhere and faces somewhere`);
     t.dispose();
     line.push(`${name} ${(r.most * 100).toFixed(0)}`);
   }

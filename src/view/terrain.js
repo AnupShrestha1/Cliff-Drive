@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { rng, noise2, noise1, fbm2, ridged3, smooth, clamp, lerp } from '../sim/noise.js';
 import { A } from './assets.js';
 import { PHONE } from '../device.js';
+import { PICTURES, START } from './quality.js';
 import { sliceSheet, scatterMeshes, hideFar } from './chunks.js';
 
 /** Ground material: rock, dirt and grass blended per vertex and projected from the sides, so cliffs never look stretched. */
-export function groundMaterial(theme, low) {
+export function groundMaterial(theme, look) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.96, metalness: 0, color: '#ffffff' });
   const u = {
     tRock: { value: A.tex.rock }, tRockN: { value: A.tex.rock_n }, tDirt: { value: A.tex.dirt }, tDirtN: { value: A.tex.dirt_n }, tGrass: { value: A.tex.grass },
@@ -25,7 +26,7 @@ export function groundMaterial(theme, low) {
       float kz = smoothstep(.35, .75, abs(wn.z) / (abs(wn.x) + abs(wn.z) + .001));
       vec3 rk = texture2D(tRock, ux).rgb; vec3 rn = texture2D(tRockN, ux).xyz * 2. - 1.;
       vec3 nr = vec3(0., rn.y, rn.x);
-      ${low ? '' : `if (kz > .01) { rk = mix(rk, texture2D(tRock, uz).rgb, kz); vec3 r2 = texture2D(tRockN, uz).xyz * 2. - 1.; nr = mix(nr, vec3(r2.x, r2.y, 0.), kz); }`}
+      ${!look.sides ? '' : `if (kz > .01) { rk = mix(rk, texture2D(tRock, uz).rgb, kz); vec3 r2 = texture2D(tRockN, uz).xyz * 2. - 1.; nr = mix(nr, vec3(r2.x, r2.y, 0.), kz); }`}
       float macro = texture2D(tRock, ux * .173 + .2).g;
       float fine = texture2D(tRock, (kz > .5 ? uz : ux) * 3.7 + .1).g; rk *= mix(.8, 1.22, fine);
       ${PHONE ? '' : 'rk = mix(rk, texture2D(tRock, ux * .41 + .6).rgb, .3);'}
@@ -49,7 +50,7 @@ export function groundMaterial(theme, low) {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, .28, gWet * .85);')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.)).xyz);');
   };
-  m.customProgramCacheKey = () => 'ground' + (low ? 1 : 0) + (PHONE ? 'p' : '');
+  m.customProgramCacheKey = () => 'ground' + (look.sides ? 0 : 1) + (PHONE ? 'p' : '');
   return m;
 }
 
@@ -133,9 +134,9 @@ function plantGeometry([u0, v0, u1, v1, w, h], planes) {
   return g;
 }
 
-export function buildTerrain(track, theme, { low = false } = {}) {
+export function buildTerrain(track, theme, { look = PICTURES[START] } = {}) {
   const root = new THREE.Group(), L = track.length;
-  const mat = groundMaterial(theme, low);
+  const mat = groundMaterial(theme, look);
   const main = track.build();
   const add = (sheets, cut = 80) => {
     for (const [name, s] of Object.entries(sheets)) {
@@ -158,7 +159,7 @@ export function buildTerrain(track, theme, { low = false } = {}) {
   water.position.z = L / 2;
   root.add(water);
 
-  const flora = new Flora(theme, low);
+  const flora = new Flora(theme, look);
   for (const m of rush(flora.grow(track, [main], { z0: -30, span: L + 60, len: L }, rng(track.seed + 5), waterY, 80))) root.add(m);
   return { root, mat, water, waterY, tick: (t, eye) => { flora.uTime.value = t; water.material.uniforms.uTime.value = t; if (eye) hideFar(flora.small, eye); } };
 }
@@ -203,12 +204,12 @@ export function waterMesh(track, theme, waterY) {
 /** What grows on the cliffs, and the rubble along the ledge. One set of leaves and stones serves a whole road. */
 export class Flora {
   /** `sprout`: plants further off along the road than the second number (metres from the camera) are not there, and by the first they are full grown. */
-  constructor(theme, low, sprout) {
-    this.theme = theme; this.low = low; this.thick = low ? 0.55 : 1;
+  constructor(theme, look, sprout) {
+    this.theme = theme; this.look = look;
     this.uTime = { value: 0 };
     this.small = []; // what a phone stops drawing further off, where it would be a pixel or two
     this.shapes = {};
-    const leaf = (this.leaf = new THREE.MeshLambertMaterial({ map: A.tex.foliage, alphaTest: 0.42, side: THREE.DoubleSide, color: theme.leaf || '#d8d2c0' }));
+    const leaf = (this.leaf = new THREE.MeshLambertMaterial({ map: A.tex.foliage, alphaTest: 0.42, alphaToCoverage: !!look.soft, side: THREE.DoubleSide, color: theme.leaf || '#d8d2c0' }));
     leaf.customProgramCacheKey = () => 'leaf' + (sprout || ''); // three.js goes by the words of the function below, which are the same with and without `sprout`
     leaf.onBeforeCompile = (s) => {
       s.uniforms.uTime = this.uTime;
@@ -232,7 +233,7 @@ export class Flora {
    * Returns meshes, cut into lengths of `cut` metres.
    */
   *grow(track, sheets, { z0, span, len }, r, waterY, cut) {
-    const { theme, low, thick } = this, out = [];
+    const { theme, look: { thick, rubble: shade } } = this, out = [];
     // ---- plants, placed where the ground is not too steep
     const lists = Object.fromEntries(Object.keys(CELLS).map((k) => [k, []]));
     const put = (type, x, y, z, s) => lists[type].push([x, y, z, s, r() * 6.28, 0.78 + r() * 0.42]);
@@ -321,7 +322,7 @@ export class Flora {
       dummy.updateMatrix();
       rubble.push({ m: dummy.matrix.clone() });
     }
-    strew(this.stone, this.stoneMat, rubble, { cast: !low, reach: 60 });
+    strew(this.stone, this.stoneMat, rubble, { cast: !!shade, reach: 60 });
     return out;
   }
 }

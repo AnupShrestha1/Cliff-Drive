@@ -3,7 +3,7 @@ import { TRUCKS } from './sim/trucks.js';
 /** Developer mode: open the game with ?dev after its address. Everything is unlocked, on a save of its own, so real progress is never touched. Not in builds for a game portal. */
 export const DEV = typeof location !== 'undefined' && !import.meta.env?.VITE_PLATFORM && new URLSearchParams(location.search).has('dev');
 const KEY = DEV ? 'khatra-ghat-dev' : 'khatra-ghat-1';
-const fresh = () => ({ money: 0, stars: {}, best: {}, open: 1, up: { engine: 0, brakes: 0, tyres: 0, springs: 0, sides: 0 }, paint: 0, paints: [0], truck: 'tipper', trucks: ['tipper'], coats: {}, sound: true, music: true, mirror: true, view: 'chase', manual: false, seen: {}, falls: 0, trips: 0, far: 0, laid: 1 }); // far: the best run on the endless road, in metres; laid: which laying of the roads the best times are from
+const fresh = () => ({ money: 0, stars: {}, best: {}, open: 1, up: { engine: 0, brakes: 0, tyres: 0, springs: 0, sides: 0 }, paint: 0, paints: [0], truck: 'tipper', trucks: ['tipper'], coats: {}, sound: true, music: true, mirror: true, view: 'chase', manual: false, seen: {}, falls: 0, trips: 0, far: 0, laid: 1, school: '' }); // school: the driving lesson: '' not offered yet, 'on' begun, 'skipped' or 'done'; far: the best run on the endless road, in metres; laid: which laying of the roads the best times are from
 export const save = fresh();
 try {
   const s = JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -21,6 +21,8 @@ export function unlock({ roads, trucks, paints }) {
   for (const u of UPGRADES) save.up[u.id] = u.cost.length;
   store();
 }
+/** Somebody who has never driven here before, or was called away in the middle of the lesson. Nobody with a save from before the lesson existed. */
+export const isNew = (s = save) => !s.trips && !s.falls && (s.school === 'on' || (!s.school && !Object.keys(s.seen).length));
 export function wipe() { Object.assign(save, fresh()); store(); }
 /** Each truck keeps its own colour; tins of paint, once bought, work on all of them. */
 export const coatOf = (id) => save.coats[id] ?? (id === 'tipper' ? save.paint : 0);

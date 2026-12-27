@@ -94,7 +94,7 @@ export class Track {
       this.heights = h; this.datum = h.at(L / 2);
     }
     this.fits = hazards.filter((h) => h.type === 'parked').map((h) => this.fitFor(h));
-    this.potholes = this.dig(r, Math.round(((L - 60) / 100) * (def.potholes ?? 6)), 26, L - 80);
+    this.potholes = def.holes || this.dig(r, Math.round(((L - 60) / 100) * (def.potholes ?? 6)), 26, L - 80);
   }
 
   /** The ledge is always just wide enough to pass whatever is parked on it, with more room on a bend. */

@@ -1,4 +1,4 @@
-import { LEVELS, ENDLESS, jobOn } from './levels.js';
+import { LEVELS, ENDLESS, LESSON, jobOn } from './levels.js';
 import { LEG } from './sim/endless.js';
 import { DEV, save, store, cash, price, worth, due, UPGRADES, coatOf } from './save.js';
 import { PAINTS } from './view/truckview.js';
@@ -44,7 +44,7 @@ export class UI {
 
   curtain(show, name, tip, bar = false) {
     const c = $('curtain');
-    if (show) { const l = [...LEVELS, ENDLESS].find((q) => q.name === name); if (name) { $('curtain-name').textContent = name; $('curtain-sign').innerHTML = hazard(l?.id); } if (l) c.style.setProperty('--place', `url("${photo(l.id)}")`); if (tip) $('curtain-tip').textContent = tip; c.querySelector('.load').classList.toggle('off', !bar); }
+    if (show) { const l = [...LEVELS, ENDLESS, LESSON].find((q) => q.name === name); if (name) { $('curtain-name').textContent = name; $('curtain-sign').innerHTML = hazard(l?.id); } if (l) c.style.setProperty('--place', `url("${photo(l.id)}")`); if (tip) $('curtain-tip').textContent = tip; c.querySelector('.load').classList.toggle('off', !bar); }
     c.classList.toggle('up', !show);
     return new Promise((r) => setTimeout(r, show ? 520 : 60));
   }
@@ -108,7 +108,7 @@ export class UI {
     if (!on) { $('mirror').hidden = $('mirror2').hidden = true; return; }
     this.shown = {};
     this.span = sim.track.yard0; this.run = run;
-    this.endless = !!sim.level.endless;
+    this.endless = !!sim.level.endless; this.lesson = sim.level.id === 'lesson';
     this.way.hidden = this.endless; this.trek.hidden = !this.endless;
     this.count.querySelector('.pic').style.backgroundImage = `url("${art(sim.cargo.id)}")`;
     this.way.querySelectorAll('.ms, .me').forEach((e) => e.remove());
@@ -244,7 +244,7 @@ export class UI {
     const end = sel === LEVELS.length, l = end ? ENDLESS : LEVELS[sel], shut = end ? save.open < 2 : sel >= save.open, job = jobOn(l, save.truck), t = truckById(job.truck), c = cargoById(job.cargo), haul = fullLoad(l, c.id, (job.tow ? t.trailer : t).load ?? 1), fresh = this.name !== 'home', at = this.screen.querySelector('.film')?.scrollLeft;
     new Image().src = photo(l.id); // for the curtain, should they drive it
     this.show('home', `<div class="home ${fresh ? 'enter' : ''}"><img class="logo" src="${art('logo')}" alt="Cliff Drive">
-      <div class="purse">${DEV ? '<button class="word" data-do="undev" title="Everything is unlocked. Press to go back to your own game.">Leave dev mode</button>' : ''}${bank()}${this.touching && canFill() ? `<button class="knob" data-do="fill" aria-label="Full screen" aria-pressed="${filled()}">${I.full}</button>` : ''}<button class="knob" data-do="sound" aria-label="Sound" title="Sound">${this.speaker()}</button></div>
+      <div class="purse">${DEV ? '<button class="word" data-do="undev" title="Everything is unlocked. Press to go back to your own game.">Leave dev mode</button>' : ''}${bank()}${this.touching && canFill() ? `<button class="knob" data-do="fill" aria-label="Full screen" aria-pressed="${filled()}">${I.full}</button>` : ''}<button class="word learn" data-do="lesson"><b aria-hidden="true">L</b>Driving lesson</button><button class="knob" data-do="sound" aria-label="Sound" title="Sound">${this.speaker()}</button></div>
       <div class="about"><h2 class="big">${l.name}</h2><p class="facts">${shut ? `<span class="fact">${pic('lock')}Finish ${LEVELS[save.open - 1].name}</span>` : end ? `${save.far ? `<span class="fact pay">Best ${metres(save.far)}</span>` : ''}<span class="fact">One life</span>` : `<span class="fact pay" aria-label="Pays up to">${pic('money')}${cash(worth(l, haul, haul, c.id))}</span>`}</p>
         <div class="job" title="${c.note}">${pic(c.id)}<p><b>${haul} ${haul === 1 ? c.one : c.many}</b><span>${job.tow ? 'On a trailer' : 'In the truck bed'}${job.lent ? `. ${t.name} on loan` : ''}</span></p></div></div>
       <div class="act"><button class="word" data-do="shop">${pic('part_tyres')}Workshop</button><button class="go" data-do="drive" data-first ${shut ? 'hidden' : ''}>Drive</button></div>
@@ -274,7 +274,7 @@ export class UI {
 
   pause() {
     const f = (k, label) => `<button class="word ${save[k] ? '' : 'off'}" data-do="${k}" aria-pressed="${save[k]}">${label}</button>`, taught = this.name === 'pause' && !!this.screen.querySelector('.taught');
-    this.show('pause', `<div class="halt ${taught ? 'taught' : ''}"><img src="${art('goat')}" alt="" draggable="false"><div class="menu"><h2 class="big">Paused</h2><button class="go" data-do="resume" data-first>Keep driving</button>${this.endless ? `<button class="word" data-do="end">${ARROW.out}End this run</button>` : `<button class="word" data-do="rescue">${ARROW.back}Last milestone</button><button class="word" data-do="again">${ARROW.again}Restart</button><button class="word" data-do="home">${ARROW.out}All roads</button>`}
+    this.show('pause', `<div class="halt ${taught ? 'taught' : ''}"><img src="${art('goat')}" alt="" draggable="false"><div class="menu"><h2 class="big">Paused</h2><button class="go" data-do="resume" data-first>Keep driving</button>${this.endless ? `<button class="word" data-do="end">${ARROW.out}End this run</button>` : this.lesson ? `<button class="word" data-do="rescue">${ARROW.back}Back a little</button><button class="word" data-do="again">${ARROW.again}Start again</button><button class="word" data-do="skip">${ARROW.out}Leave the lesson</button>` : `<button class="word" data-do="rescue">${ARROW.back}Last milestone</button><button class="word" data-do="again">${ARROW.again}Restart</button><button class="word" data-do="home">${ARROW.out}All roads</button>`}
       <div class="flip">${f('sound', 'Sound')}${f('music', 'Radio')}${f('mirror', 'Mirrors')}</div><button class="word" data-keys>${ARROW.keys}Keys</button></div>
       <div class="keys"><kbd>W</kbd><span>Go</span><kbd>S</kbd><span>Brake, reverse</span><kbd>A D</kbd><span>Steer</span><kbd>Space</kbd><span>Handbrake</span><kbd>E Q</kbd><span>Tip bed</span><kbd>H</kbd><span>Horn</span><kbd>C</kbd><span>Camera</span><kbd>U</kbd><span>Auto or manual gears</span><kbd>K J</kbd><span>Gear up, down</span>${this.endless ? '' : '<kbd>R</kbd><span>Last milestone</span>'}<kbd>M</kbd><span>Mirrors</span>${SWITCHES.map((s) => `<kbd>${s.key}</kbd><span>${s.label}</span>`).join('')}</div></div>`);
   }

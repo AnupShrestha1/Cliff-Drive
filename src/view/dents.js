@@ -10,7 +10,9 @@ const FINE = PHONE ? 0.2 : 0.17; // metres between points where metal bends
 const MOST = 0.45;
 const _at = new THREE.Vector3(), _push = new THREE.Vector3(), _v = new THREE.Vector3(), _t = new THREE.Vector3(), _n = new THREE.Vector3(), _g = new THREE.Vector3();
 const _inv = new THREE.Matrix4(), _back = new THREE.Matrix3(), _to = new THREE.Matrix3();
+const _bed = new THREE.Quaternion(), _turn = new THREE.Quaternion(), AX = new THREE.Vector3(1, 0, 0), AZ = new THREE.Vector3(0, 0, 1);
 const rest = new WeakMap(); // the points of a bent geometry as they were made
+const over = new WeakMap(), lifted = new WeakMap(); // which of its points lie on other metal, and how far they have been lifted off it
 
 /** How far in a blow of `dv` metres per second goes, and how far round. Bumps and scrapes leave no mark. */
 export function blow(dv) { return dv < 0.6 ? null : { R: Math.min(1.25, 0.5 + dv * 0.2), depth: Math.min(0.38, 0.05 + (dv - 0.6) * 0.11) }; }
@@ -33,7 +35,8 @@ export function bend(mesh, toTruck, local, dir, { R, depth }, most, holds) {
   if (!near.length) return false;
   const g = finer(old, P0, near, _at, R, !rest.has(old), holds && ((x, y, z) => holds(_t.set(x, y, z).applyMatrix4(toTruck)) > 0));
   if (g !== old) { if (mesh.userData.own) old.dispose(); mesh.geometry = g; mesh.userData.own = true; }
-  const pos = g.attributes.position, nor = g.attributes.normal, was = rest.get(g), P = pos.array;
+  const pos = g.attributes.position, nor = g.attributes.normal, was = rest.get(g), P = pos.array, up = over.get(g), high = lifted.get(g);
+  const lift = (1.2 * FINE * FINE * Math.min(depth, most)) / (R * R); // as far as two layers can part
   _to.setFromMatrix4(toTruck); _back.copy(_to).transpose(); // parts are turned, never stretched
   let far = 0;
   const { x: ax, y: ay, z: az } = _at, RR = R * R;
@@ -57,6 +60,10 @@ export function bend(mesh, toTruck, local, dir, { R, depth }, most, holds) {
     _v.addScaledVector(_push, D * k * crease);
     const off = _v.distanceTo(_t);
     if (off > limit) _v.sub(_t).multiplyScalar(limit / off).add(_t);
+    if (up && nor && up[i] > 0) {
+      const one = up[i] * lift * give * Math.min(1, a * 6), h = Math.max(one, Math.min(high[i] + one, (up[i] + 1) * lift)); // where dents meet, the metal has sharper creases
+      if (h > high[i]) { _v.addScaledVector(_n.fromBufferAttribute(nor, i), h - high[i]); high[i] = h; }
+    }
     _v.toArray(P, i * 3);
     far = Math.max(far, off);
   }
@@ -142,6 +149,9 @@ function finer(g, P0, near, at, R, copy, gives) {
     to.setIndex(new THREE.BufferAttribute(I, 1));
   }
   rest.set(to, grow(rest.get(g) || P0, 3));
+  const up = over.get(g);
+  over.set(to, up ? grow(up, 1) : null);
+  if (up) lifted.set(to, grow(lifted.get(g) || new Float32Array(count), 1));
   to.boundingSphere = g.boundingSphere.clone();
   to.userData.wide = g.userData.wide || g.boundingSphere.radius + MOST;
   return to;
@@ -157,11 +167,89 @@ const GAP = 0.075;
  * than the physics has it, less and less above the rim and past the ends, so that nothing jumps on its way out. Moves the point `p`; `c` is the truck or trailer of the simulation.
  */
 export function tuck(p, c) {
-  const { bed: B, hinge: H } = c.spec, b = c.toBed(p, _t), side = c.drop !== undefined; // a trailer tips over its side
-  const x = b.x + (side ? c.drop * H[0] : 0), y = b.y + H[side ? 1 : 0], z = b.z + (side ? 0 : H[1]) - (B.z0 + B.z1) / 2, half = (B.z1 - B.z0) / 2;
-  const clamp = THREE.MathUtils.clamp, k = GAP * clamp((B.y1 + 0.6 - y) / 0.5, 0, 1) * clamp((B.x + 0.4 - Math.abs(x)) / 0.3, 0, 1) * clamp((half + 0.4 - Math.abs(z)) / 0.4, 0, 1);
-  if (k > 0) p.add(_n.set(-k * clamp(x / 0.5, -1, 1), 0, -k * Math.sign(z) * clamp((Math.abs(z) - half + 1.3) / 0.6, 0, 1)).applyQuaternion(c.quat));
+  const { x, z, half, k } = within(p, c), clamp = THREE.MathUtils.clamp;
+  if (k > 0) p.add(_n.set(-GAP * k * clamp(x / 0.5, -1, 1), 0, -GAP * k * Math.sign(z) * clamp((Math.abs(z) - half + 1.3) / 0.6, 0, 1)).applyQuaternion(_bed));
   return p;
+}
+
+/**
+ * For a load that is drawn bigger than its box in the physics: `seen` against `box`, both half sizes, and `q` how it is turned. Draws it so much further
+ * from the walls of the bed that nothing of it comes through them. In the middle of the bed it stays where it is.
+ */
+export function fit(p, q, c, box, seen, dented) {
+  const { x, z, half, k } = within(p, c);
+  if (k <= 0) return p;
+  const e = _inv.makeRotationFromQuaternion(_turn.copy(_bed).invert().multiply(q)).elements;
+  const move = (at, wall, r) => {
+    let lies = wall, shows = wall - (dented ? 0.12 : 0.03); // how far from the middle it can get, and how far it may be drawn
+    for (let i = 0; i < 3; i++) { const n = Math.abs(e[i * 4 + r]); lies -= box[i] * n; shows -= seen[i] * n; }
+    return lies > shows ? -THREE.MathUtils.clamp(at / Math.max(0.05, lies), -1, 1) * (lies - shows) * k : 0;
+  };
+  return p.add(_n.set(move(x, c.spec.bed.x, 0), 0, move(z, half, 2)).applyQuaternion(_bed));
+}
+
+const spot = { x: 0, z: 0, half: 0, k: 0 };
+/** Where a point is in the bed, counted from its middle, and how much it belongs there: 1 inside, 0 once it is well out. Leaves the turn of the bed in `_bed`. */
+function within(p, c) {
+  const { bed: B, hinge: H } = c.spec, b = c.toBed(p, _t), side = c.drop !== undefined, clamp = THREE.MathUtils.clamp; // a trailer tips over its side
+  _bed.setFromAxisAngle(side ? AZ : AX, side ? -c.drop * c.tilt : -c.tilt).premultiply(c.quat);
+  const x = b.x + (side ? c.drop * H[0] : 0), y = b.y + H[side ? 1 : 0], z = b.z + (side ? 0 : H[1]) - (B.z0 + B.z1) / 2, half = (B.z1 - B.z0) / 2;
+  spot.x = x; spot.z = z; spot.half = half;
+  spot.k = clamp((B.y1 + 0.6 - y) / 0.5, 0, 1) * clamp((B.x + 0.4 - Math.abs(x)) / 0.3, 0, 1) * clamp((half + 0.4 - Math.abs(z)) / 0.4, 0, 1);
+  return spot;
+}
+
+/**
+ * Lettering, tape and trim lie half a millimetre to a few on the metal below. Bent, the two are cut into other triangles, and the metal would come through in patches.
+ * So this finds the points of every flat layer in a part (`list`: its pieces) that has another at least as big just under it, and `bend` lifts those a little.
+ */
+export function layers(list) {
+  list = list.filter((o) => !over.has(o.geometry) && (o.userData.part || !o.position.lengthSq())); // planks are added later and have nothing on them
+  if (!list.length) return;
+  const planes = new Map(), found = list.map((o) => {
+    const P = flat(o.geometry.attributes.position).array, I = o.geometry.index?.array, n = I ? I.length : P.length / 3, on = new Float64Array(n / 3);
+    for (let i = 0; i < n; i += 3) {
+      const a = (I ? I[i] : i) * 3, b = (I ? I[i + 1] : i + 1) * 3, c = (I ? I[i + 2] : i + 2) * 3;
+      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+      const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = Math.sqrt(x * x + y * y + z * z);
+      if (l < 1e-6) continue;
+      const way = ((Math.round((x / l) * 40) + 40) * 81 + Math.round((y / l) * 40) + 40) * 81 + Math.round((z / l) * 40) + 41;
+      on[i / 3] = way * 1048576 + Math.round(((x * P[a] + y * P[a + 1] + z * P[a + 2]) / l) * 10000) + 524288; // which way it faces, and how far out it is in tenths of a millimetre
+      planes.set(on[i / 3], (planes.get(on[i / 3]) || 0) + l);
+    }
+    return { g: o.geometry, count: P.length / 3, I, on };
+  });
+  // Points are rounded a little in the packed models, so what is less than a quarter of a millimetre apart is one and the same surface.
+  const level = new Map(), far = [], size = [], high = [], same = []; let last = -9;
+  for (const k of Float64Array.from(planes.keys()).sort()) {
+    if (k - last > 2) { same.push(far.length); far.push(k); size.push(0); }
+    size[size.length - 1] += planes.get(k); level.set(k, size.length - 1); last = k;
+  }
+  // The two halves of a slanted face may differ by more, but they share points, and a layer never shares any with what is below it.
+  const root = (i) => { while (same[i] !== i) i = same[i] = same[same[i]]; return i; };
+  for (const { count, I, on } of found) {
+    const at = new Int32Array(count).fill(-1);
+    for (let i = 0; i < on.length; i++) for (let c = 0; on[i] && c < 3; c++) {
+      const p = I ? I[i * 3 + c] : i * 3 + c, l = level.get(on[i]);
+      if (at[p] >= 0 && Math.abs(far[at[p]] - far[l]) <= 50) { const a = root(at[p]), b = root(l); if (a !== b) { same[Math.max(a, b)] = Math.min(a, b); size[Math.min(a, b)] += size[Math.max(a, b)]; } }
+      at[p] = l;
+    }
+  }
+  // how many surfaces lie under each, within half a centimetre; beyond four it is only the small facets of something round
+  for (let i = 0; i < far.length; i++) {
+    let h = 0;
+    if (root(i) !== i) { high.push(high[root(i)]); continue; }
+    for (let j = i - 1; j >= 0 && far[i] - far[j] <= 50; j--) if (root(j) === j && size[j] > size[i] * 0.8) h = Math.max(h, 1 + high[j]);
+    high.push(Math.min(h, 4));
+  }
+  for (const { g, count, I, on } of found) {
+    let up = null;
+    for (let i = 0; i < on.length; i++) {
+      const h = on[i] ? high[level.get(on[i])] : 0;
+      if (h) for (let c = 0; c < 3; c++) (up ||= new Float32Array(count))[I ? I[i * 3 + c] : i * 3 + c] = h;
+    }
+    over.set(g, up);
+  }
 }
 
 /** Marks which things in a loaded model are parts of the vehicle; the rest are only the pieces a part is made of, one for each material. */

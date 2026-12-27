@@ -16,6 +16,8 @@ Ten roads: a stranded bus to squeeze past, slabs that crack under the wheels, go
 - **Electric Tipper**: full pull from standstill, slows itself downhill, hums instead of rattling.
 - **Quarry Dumper**: slow, strong, on huge tyres.
 
+A new player is offered a **driving lesson** first: a short, safe road of its own, about two minutes long, that teaches one thing at a time, from the pedals to tipping the load. Mistakes only put you back a little way. It can be skipped, and "Driving lesson" in the menu brings it back at any time. Passing pays $200, once.
+
 **Endless** opens once Quarry Road is delivered: one unbroken road that is made up afresh for every run, builds itself ahead of the truck and is taken away behind it. There is no dump yard and only one life. Every 100 m milestone pays on the spot for what is still in the bed, more and more as you go, and the money is yours even if you go over the edge.
 
 Endless, and the last three roads (Rockfall Gully, Snow Line and Danger Pass), also have long climbs and descents, hairpins, rock that hangs over the road, fords and loose stones, and this is where the cab switches earn their place. The foot brake heats up on a long hill and fades: hold the truck with the exhaust brake (V) and low range (G) instead. Low range also gets you up, the diff lock (T) helps on loose stones, and a ford pushes the truck towards the edge while it cools the brakes. Fog closes in on Plank Bridge, Snow Line, Danger Pass and most Endless roads.
@@ -48,6 +50,8 @@ A gamepad works too: the D-pad flicks lights, parking brake, exhaust brake and l
 
 Add `?dev` to the address (https://anupshrestha1.com.np/Cliff-Drive/?dev, or http://localhost:5188/?dev) and every road, truck, paint and part is unlocked, with $999,999 to spend. It has a save of its own, so your real progress stays as it was; "Leave dev mode" in the menu goes back to it.
 
+Phones start at picture level 1, try level 2 after a smooth drive and go back down when it stutters. On a phone, add `?gfx=0` to `?gfx=3` to hold one level and see the speed; a tap on the bar shows the next level.
+
 ## Running it
 
 ```
@@ -58,6 +62,9 @@ npm test         # a robot drives all ten roads to the yard
 npm run test:yard   # the robot turns, reverses to the log and tips on every road
 npm run test:switches # does every cab switch do its job
 npm run test:gears    # changing gear by hand
+npm run test:lesson   # the driving lesson: robots drive it, then the real game in a hidden Edge or Chrome
+npm run test:pace     # the rule that picks a phone's picture level
+npm run test:weight   # is the game still light: builds it, weighs it, and starts it in a hidden Edge or Chrome
 npm run test:endless  # the endless road: shape, hazards, picture, pay, and a robot on six of them
 bash tests/endless.sh long  # every truck and trailer on it, and two runs of 5 km (about half an hour)
 node tests/endless-drive.mjs 7 1500 # one endless road: its number, how many metres, from where
@@ -86,6 +93,7 @@ JOBS=6 bash tests/trucks.sh trike rocket army twelve electric dumper # and in th
 - `src/sim/shape.js` has the long hills and the hairpins, for hand-made roads and Endless alike.
 - `src/view/cabview.js` is the driver's view: the camera sits inside the truck's own cab, with live dials, wipers, rain on the glass, door mirrors and the goat. Where they go is in `src/view/cabs.json`, which `node tools/measure_cabs.mjs` measures from the truck models. Run it again after changing a truck; with `--check` it only says whether the file is up to date.
 - `src/levels.js` lists the ten roads, and what each one carries (`cargo`, and `tow` for a trailer). `src/sim/trucks.js` lists the trucks and their trailers: size, weight, axles, price.
+- `src/lesson.js` is the driving lesson: its steps, what each says for touch, keys and gamepad, and when it is done. `src/school.js` and `src/school.css` show it, and its road is `LESSON` in `src/levels.js`.
 - `src/sim/cargo.js` lists the loads: pay, weight, grip, how they stack and what is said when one falls. `src/view/cargoview.js` draws them, and their splats, parachutes and splinters. The models and pictures come from `assets-src/cargo/`.
 - `assets-src/` holds the Blender models and the Python scripts that build them; `tools/make_textures.py` paints the rock, dirt and grass.
 - `assets-src/controls/` makes the pedals, switches, horn, mirror housing and dial (`BRIEF.md` says what each should be). `tools/pack_controls.py` packs the pictures into `public/ui/`, so any of them can be repainted under the same file name.

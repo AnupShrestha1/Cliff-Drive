@@ -79,7 +79,7 @@ def rock():
     c = mix(c, rgb(192, 154, 110), np.clip(norm(spectral(1.5, 2, 60, 1.0, 0.45, 11)) - 0.6, 0, 1) * 1.0)
     c = mix(c, rgb(98, 98, 88), np.clip(norm(spectral(1.3, 3, 120, 1.0, 0.24, 12)) - 0.68, 0, 1) * 1.2)
     c *= (0.5 + 0.5 * crack)[..., None] * (0.82 + 0.18 * chip)[..., None]
-    save(c, 'rock.webp', 78); save(normal_map(h, 0.42), 'rock_n.webp', 80)
+    save(c, 'rock.webp', 78); save(normal_map(h, 0.42), 'rock_n.webp', 60)
 
 def dirt():
     w1, w2 = spectral(1.8, 1, 60, seed=21), spectral(1.8, 1, 60, seed=22)
@@ -94,7 +94,7 @@ def dirt():
             c[ix] = mix(c[ix], rgb(*(np.array([140, 128, 112]) + t * np.array([72, 66, 58]))) * (1 - 0.3 * np.clip((yy + xx) / s, -0.6, 1))[..., None], m * 0.86)
             h[ix] = np.maximum(h[ix], h[ix] * (1 - m) + m * (0.55 + 0.55 * np.sqrt(np.clip(1 - d * d, 0, 1))))
     c *= (0.8 + 0.2 * grain)[..., None]
-    save(c, 'dirt.webp', 78); save(normal_map(h, 4.6), 'dirt_n.webp', 78)
+    save(c, 'dirt.webp', 78); save(normal_map(h, 4.6), 'dirt_n.webp', 60)
 
 def grass():
     big = norm(spectral(1.5, 1, 40, seed=31))

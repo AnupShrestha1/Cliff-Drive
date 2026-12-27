@@ -10,6 +10,7 @@ import { CameraRig } from './cameras.js';
 import { clamp } from '../sim/noise.js';
 import { truckById } from '../sim/trucks.js';
 import { PHONE } from '../device.js';
+import { PICTURES } from './quality.js';
 import { joinGroups, settle, hideSettled } from './chunks.js';
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3();
@@ -31,7 +32,7 @@ export class LevelView {
     this.low = stage.quality === 0;
     stage.setTheme(this.theme);
     this.static = new THREE.Group();
-    const how = { low: stage.quality < 2, z: sim.truck.pos.z };
+    const how = { look: PICTURES[stage.quality], z: sim.truck.pos.z };
     this.terrain = sim.level.endless ? new EndlessTerrain(sim.track, this.theme, how) : buildTerrain(sim.track, this.theme, how);
     this.static.add(this.terrain.root);
     this.streams = sim.track.zones.filter((z) => z.type === 'stream' || z.type === 'ford').map((z) => { const m = buildStream(sim.track, z, this.theme); this.static.add(m); return { m, z }; });

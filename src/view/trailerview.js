@@ -5,7 +5,7 @@ import { TruckView } from './truckview.js';
 import { Pose } from './pose.js';
 import { PHONE } from '../device.js';
 import { join } from './onepiece.js';
-import { markParts } from './dents.js';
+import { layers, markParts, pieces } from './dents.js';
 
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _d = new THREE.Vector3();
@@ -34,6 +34,7 @@ export class TrailerView {
     tractor.root.add(this.plate);
     const top = spec.bed.y0 - 0.08; // the rams push on the underside of the floor
     this.rams = [this.n.Ram_A, this.n.Ram_B].map((ram) => { const box = new THREE.Box3().setFromObject(ram); return { ram, len: Math.max(0.2, box.max.y - ram.position.y), top }; });
+    for (const name of this.soft) if (this.n[name]) layers(pieces(this.n[name]));
     this.pose = new Pose();
     if (sides) this.raiseSides(sides);
   }

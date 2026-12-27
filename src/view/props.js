@@ -388,7 +388,8 @@ export class Props {
     if (!sim.trailer) this.garland(f1.setY(f1.y + 2.7), f2.setY(f2.y + 2.7), 60, 1.1); // a trailer tips across this line
     put('Hut', 11, mid + 8, -track.side * Math.PI / 2);
     for (const [u, z] of [[8.6, mid - 14], [9.2, mid - 13.2], [8.5, mid - 12.6], [6, track.length - 3], [5.2, track.length - 2.7]]) put('Barrel', u, z, u);
-    put('Excavator', track.halfWall(-7) - 1.9, -9.5, track.side * 0.12);
+    const dig = sim.trailer ? -12.5 : -9.5; // further back behind a trailer, or the far camera sees it in front of the tail
+    put('Excavator', track.halfWall(dig + 2.5) - 1.9, dig, track.side * 0.12);
     // the road beyond the yard is shut
     this.sign(this.face([{ t: 'रास्ता बंद' }, { t: 'ROAD CLOSED' }], { bg: '#c0261b', fg: '#fff3dc', border: '#fff3dc', w: 640, h: 300, seed: 3 }), 2.4, 1.1, track.length + 2.5, 0, 0, 1.3);
   }

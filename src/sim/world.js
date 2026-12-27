@@ -564,7 +564,7 @@ export class Sim {
         chute++;
         this.emit('chute', { n: chute, x: t.x, y: t.y, z: t.z });
         if (this.cargo.id !== 'stones') this.drop(s, t, true);
-      } else if (t.z > track.yard0 - 2) yard++;
+      } else if (t.z > track.yard0 - 2) { yard++; if (inChute && !this.trailer) this.shove(s, t, u); }
       else {
         lost++;
         if (was) this.toss(s, t);
@@ -579,6 +579,19 @@ export class Sim {
   sling(s, t) {
     const l = s.body.linvel(), out = -this.track.side, v = (this.track.uAt(t.x, t.z) - this.chute.u + 0.6) / 0.33;
     if (l.x * out < v) s.body.setLinvel({ x: v * out, y: l.y, z: l.z }, true);
+  }
+
+  /** Something tall that fell off while backing up, a sofa say, can be pinned against the log and hold the truck short of it. If the driver keeps pushing, over it goes. */
+  shove(s, t, u) {
+    const { truck, chute } = this, { back } = truck.spec, l = s.body.linvel();
+    if (!s.over) {
+      truck.toLocal(_a.set(t.x, t.y, t.z), _b);
+      const stuck = truck.gear < 0 && truck.throttle > 0.05 && Math.abs(truck.speed) < 0.25 && u < chute.u + 1.5 && Math.abs(_b.x) < 1.5 && _b.z < back + 0.3 && _b.z > back - 1.3;
+      s.pinned = stuck ? (s.pinned || 0) + DT * 5 : 0; // called from countStones, every fifth step
+      if (s.pinned < 0.5) return;
+      s.over = s.ghost = true; s.c.setCollisionGroups(0x0002fffe); // the tail bears down on it, and would hold it there
+    } else if (Math.hypot(l.x, l.y, l.z) > 0.6) return; // on its way; if it lands short, once more
+    s.body.setLinvel({ x: (-this.track.side * (u - chute.u + 0.9)) / 0.57, y: 3.4, z: l.z }, true);
   }
 
   retire(s) {

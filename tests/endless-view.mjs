@@ -1,4 +1,5 @@
 // The picture of an endless road: no seams, nothing missing, never more of it as the truck goes on, and built in slices too small to feel.
+import { PICTURES } from '../src/view/quality.js';
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Texture, Group } from 'three';
@@ -28,7 +29,7 @@ for (const n of ['rock', 'rock_n', 'dirt', 'dirt_n', 'grass', 'foliage']) A.tex[
 { // three.js keeps one program for everything with the same key, so what is written differently needs a key of its own, or one road's plants are drawn the way the other's are
   const theme = themeOf(endlessLevel(3)), made = new Map();
   for (const sprout of [undefined, [165, 235], [100, 200]]) for (const low of [false, true]) {
-    const { leaf } = new Flora(theme, low, sprout), s = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <normal_fragment_begin>' };
+    const { leaf } = new Flora(theme, PICTURES[low ? 0 : 2], sprout), s = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <normal_fragment_begin>' };
     leaf.onBeforeCompile(s);
     const key = leaf.customProgramCacheKey(), text = s.vertexShader + s.fragmentShader;
     assert.equal(made.get(key) ?? text, text, `plants that grow in at ${sprout} share a program with plants that do not`);
@@ -49,7 +50,7 @@ function look(t) {
 }
 for (const [seed, low] of [[2, false], [5, true], [7, false]]) { // drive four kilometres, a picture every sixtieth of a second
   const level = endlessLevel(seed), track = new EndlessTrack(level); track.extend(1000);
-  const t0 = performance.now(), t = new EndlessTerrain(track, themeOf(level), { low, z: 4 }), first = performance.now() - t0, seen = [];
+  const t0 = performance.now(), t = new EndlessTerrain(track, themeOf(level), { look: PICTURES[low ? 0 : 2], z: 4 }), first = performance.now() - t0, seen = [];
   let longest = 0, total = 0, frames = 0, over = 0;
   for (let z = 4; z < 4000; z += 12 / 60) {
     if (track.solvedTo < z + 900) track.extend(z + 900);

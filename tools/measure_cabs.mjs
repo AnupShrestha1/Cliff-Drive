@@ -86,7 +86,8 @@ function glassAt(tris, x, y) {
 }
 
 function measure(t) {
-  const M = readModel(root(`public/models/${t.model}.glb`)), L = JSON.parse(fs.readFileSync(root(t.id === 'tipper' ? 'assets-src/truck/layout.json' : `assets-src/trucks/${t.id}/layout.json`)));
+  const from = t.id === 'tipper' ? 'assets-src/truck/' : `assets-src/trucks/${t.id}/`; // the model as it was built: the packed copy is rounded a little
+  const M = readModel(root(from + 'truck.glb')), L = JSON.parse(fs.readFileSync(root(from + 'layout.json')));
   const eye = M.node('Cam_Driver').translation, cab = M.node('Cab'), off = cab.translation || [0, 0, 0], r = (a) => a.map((v) => +v.toFixed(4)), out = {};
   // dials: centre, direction to the right, direction down, radius (a screen: half its width and height)
   const D = DIALS[t.id], spot = (rect, what) => { const p = place(M, 'Cab', rect); if (!p) throw new Error(`${t.id}: no ${what} dial found`); return p; };

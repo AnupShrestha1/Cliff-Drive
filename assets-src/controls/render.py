@@ -139,7 +139,7 @@ def tip(name, up, colour):
 def boulder():
     m = mat('rock', '#9aa0a3', 0, .85, bump=.7, scale=5); rock(-.52, -.2, 0, .56, 4, m); rock(.52, -.24, .1, .52, 9, m); rock(.02, .36, .05, .52, 21, m); shoot('boulder', 420, 360, 0, .02, 2.12)
 def truck():
-    O.import_scene.gltf(filepath=os.path.join(HERE, '../../public/models/truck.glb')); random.seed(5); m = mat('rock', '#a5a9ab', 0, .85, bump=.6, scale=4)
+    O.import_scene.gltf(filepath=os.path.join(HERE, '../truck/truck.glb')); random.seed(5); m = mat('rock', '#a5a9ab', 0, .85, bump=.6, scale=4)
     for i in range(44): t = random.uniform(-1, 1); rock(random.uniform(-.8, .8), 1.2 + t * 2.2, 2.2 + (1 - t * t) * .62 + random.uniform(-.2, .15), random.uniform(.36, .5), i, m)
     for l in [o for o in C.scene.objects if o.type == 'LIGHT']: l.location = l.matrix_world.translation + Vector((0, 0, 0))
     sun = D.lights.new('s', 'SUN'); sun.energy = 3.5; so = D.objects.new('s', sun); so.rotation_euler = (math.radians(20), math.radians(-52), 0); C.collection.objects.link(so)

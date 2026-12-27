@@ -25,6 +25,7 @@ blocking it, reach the dump site and tip your load. Feel and look reference: the
 3. Soft-body like BeamNG: the real reference tech, far too heavy for a browser. Dents and loose parts stand in for it.
 
 ## Limits
-- Under 20 MB, playable within 10 s, desktop + touch, landscape + portrait.
+- Playable within 10 s, desktop + touch, landscape + portrait.
+- Light enough for the web, in million bytes as the host sends them: at most 5 before somebody new can drive, 20 for the whole game, 30 unpacked. `npm run test:weight` checks it. Whatever the first road does not need is fetched later, behind the curtain, never while driving.
 - No brand names, no real people, no religious or political imagery (portal rules).
 - No switchbacks that stack road over road in this version; corners follow the mountain in and out instead.

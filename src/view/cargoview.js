@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { roadPose } from '../sim/world.js';
 import { A } from './assets.js';
 import { Pose } from './pose.js';
-import { tuck } from './dents.js';
+import { fit, tuck } from './dents.js';
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _n = new THREE.Matrix4(), _s = new THREE.Vector3(1, 1, 1), _c = new THREE.Color(), _r = new THREE.Quaternion(), _v = new THREE.Vector3();
 const X = new THREE.Vector3(1, 0, 0), NONE = new THREE.Matrix4().makeScale(0, 0, 0);
 const DYE = ['#d8503a', '#e2a22b', '#2f8f86', '#7d5aa6', '#c9576f', '#6f9447'], FUR = ['#ffffff', '#b9a48e', '#fff1d6', '#8d8782', '#e0b48c'];
+const GOAT = [0.22, 0.38, 0.58]; // half of what you see of a goat, nose to tail: more than its box in the physics
 const rnd = (k) => (Math.random() - 0.5) * k;
 
 /** The meshes of one model, each with its place inside it. */
@@ -74,7 +75,7 @@ export class CargoView {
       const { s } = q;
       if (!s.body || !q.pose.set) { for (const t of this.sets) t.m.setMatrixAt(i, NONE); if (this.chutes) for (const c of this.chutes) c.setMatrixAt(i, NONE); return; }
       q.pose.read(a, _p, _q);
-      if (dented) tuck(_p, this.sim.carrier);
+      if (this.id === 'goats') fit(_p, _q, this.sim.carrier, this.sim.cargo.size, GOAT, dented); else if (dented) tuck(_p, this.sim.carrier);
       if (this.id !== 'goats') { _m.compose(_p, _q, _s.setScalar(this.id === 'melons' ? s.r : 1)); for (const t of this.sets) t.m.setMatrixAt(i, _m); return; }
       // a goat braces itself in the bed, gallops on thin air, and dangles under a parachute
       const air = !!s.air, k = time * (s.chute ? 5 : 15) + q.look, swing = air && !s.landed || s.chute ? Math.sin(k) * (s.chute ? 0.35 : 0.95) : 0;

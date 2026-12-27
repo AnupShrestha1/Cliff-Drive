@@ -12,10 +12,14 @@
     "test:dents": "node tests/dents.mjs && node tests/dents.mjs phone",
     "test:endless": "bash tests/endless.sh",
     "test:gears": "node tests/gears.mjs",
+    "test:lesson": "bash tests/lesson.sh",
+    "test:pace": "node tests/pace.mjs",
+    "test:models": "node tests/models.mjs",
     "test:parked": "node tests/parked.mjs",
     "test:steep": "node tests/steep-track.mjs && node tests/steep-drive.mjs",
     "test:switches": "node tests/switches.mjs",
     "test:trucks": "bash tests/trucks.sh",
+    "test:weight": "node tests/weight.mjs",
     "test:yard": "node tests/yard.mjs all && node tests/empty.mjs"
   },
   "dependencies": {

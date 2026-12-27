@@ -120,7 +120,7 @@ for o in things: print('MODEL', o.name, len(o.data.polygons), 'faces', [round(v,
 for im in D.images: im.pack()
 O.object.select_all(action='DESELECT')
 for o in things: o.select_set(True)
-O.export_scene.gltf(filepath=os.path.join(ROOT, 'public/models/cargo.glb'), export_format='GLB', use_selection=True, export_yup=True, export_image_format='WEBP', export_image_quality=70, export_apply=True)
+O.export_scene.gltf(filepath=os.path.join(ROOT, 'assets-src/cargo/cargo.glb'), export_format='GLB', use_selection=True, export_yup=True, export_image_format='WEBP', export_image_quality=70, export_apply=True)
 
 # ---- photographs for the menus and the counter
 s = C.scene; s.render.engine = 'CYCLES'; s.cycles.samples = 64; s.cycles.use_denoising = True; s.render.film_transparent = True; s.view_settings.view_transform = 'Standard'; s.render.image_settings.color_mode = 'RGBA'
@@ -139,5 +139,5 @@ shoot('melons', [copy(m, (-.75, -.5, 0), (.5, .9, 0)), copy(m, (.95, -.7, 0), (1
 tint = M['cloth'].node_tree; mix = tint.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'; mix.inputs[0].default_value = 1; mix.inputs[7].default_value = lin('#e0563f')
 tex = next(n for n in tint.nodes if n.type == 'TEX_IMAGE'); tint.links.new(tex.outputs[0], mix.inputs[6]); tint.links.new(mix.outputs[2], tint.nodes['Principled BSDF'].inputs['Base Color'])
 shoot('sofas', [by['Sofa']], (0, 0, -.02), 2.25); shoot('piano', [by['Piano']], (0, 0, .1), 2.3, (.7, 1, .62)); shoot('bale', [by['Bale']], (0, 0, 0), 1.9); shoot('chute', [by['Chute']], (0, 0, .9), 2.6)
-O.import_scene.gltf(filepath=os.path.join(ROOT, 'public/models/traffic.glb')); g = [o for o in D.objects if o.name.startswith('Goat')]
+O.import_scene.gltf(filepath=os.path.join(ROOT, 'assets-src/traffic/traffic.glb')); g = [o for o in D.objects if o.name.startswith('Goat')]
 shoot('goats', g, (0, 0, .47), 1.42, (1, -.55, .3))
