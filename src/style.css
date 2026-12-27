@@ -21,21 +21,9 @@ svg { display: block; }
 /* ---- wing mirrors: a painted housing with a hole where the glass is */
 .mirror { position: fixed; z-index: 2; pointer-events: none; filter: drop-shadow(0 5px 8px rgba(0, 0, 0, .4)); }
 
-/* ---- the driver's view: a painted dashboard over the bottom of the picture */
-#dash { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
-#dash .cowl, #dash .cowl > * { position: absolute; }
-#dash .face, #dash svg { inset: 0; width: 100%; height: 100%; }
-#dash .more { transform: scaleX(-1); left: calc(1px - 100%); } #dash .more + .more { left: calc(100% - 1px); }
-#dash .wheel { aspect-ratio: 1; will-change: transform; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .5)); }
-#dash .goat { width: 5%; } #dash .bare { visibility: hidden; }
-#dash .goat img { display: block; width: 100%; }
-#dash .goat .gh { position: absolute; width: 136%; left: -18%; bottom: 74%; transform-origin: 50% 90%; }
-#dash .glass { position: absolute; left: 0; top: 0; width: 100%; }
-#dash .arm { position: absolute; width: 9px; border-radius: 5px; background: linear-gradient(90deg, #0b0d0e, #3a4146 45%, #0b0d0e); transform-origin: 50% 100%; }
-#dash.night img { filter: brightness(.34) saturate(.8); }
+/* ---- the driver's view: the dials are in the cab itself */
 .incab #dial { display: none; }
-.incab #hint { bottom: calc(var(--board, 40vh) + 16px); }
-.incab.touching #dash .wheel { visibility: hidden; }
+.incab #hint { bottom: auto; top: calc(var(--top) + 134 * var(--u)); } /* under the switches, clear of the dials */
 
 /* ---- readouts */
 .plate { display: inline-flex; align-items: center; gap: calc(9 * var(--u)); border: calc(12 * var(--u)) solid transparent; border-image: var(--btn-dark) 38 fill / 1 stretch; color: #fff; padding: calc(3 * var(--u)) calc(7 * var(--u)) calc(4 * var(--u)) calc(5 * var(--u)); filter: drop-shadow(0 calc(3 * var(--u)) 0 rgba(12, 10, 9, .6)); font: 800 calc(34 * var(--u))/1 var(--en); font-variant-numeric: tabular-nums; }
@@ -66,7 +54,7 @@ svg { display: block; }
 #dial.l { left: var(--pad); } #dial.r { right: var(--pad); }
 #dial.hot #unit, #dial.hot #gear { fill: #ff5a45; animation: lamp .7s steps(2, jump-none) infinite; } @keyframes lamp { 50% { opacity: .35; } }
 #hint { position: absolute; left: 50%; bottom: calc(var(--bot) + 6px); translate: -50%; max-width: min(640 * var(--u), 100vw - 330px); text-align: center; font-size: clamp(18px, 21 * var(--u), 32px); color: #fff; border: calc(13 * var(--u)) solid transparent; border-image: var(--btn-dark) 38 fill / 1 stretch; filter: drop-shadow(0 3px 0 rgba(12, 10, 9, .6)); padding: 1px 10px 3px; opacity: 0; transition: opacity .3s; }
-#hint.on { opacity: 1; } .touching:has(#toast > div) #hint { opacity: 0; } /* on touch screens both sit under the switches */
+#hint.on { opacity: 1; } .touching:has(#toast > div) #hint, .incab:has(#toast > div) #hint { opacity: 0; } /* there both sit under the switches */
 kbd { font: 700 .92em/1 var(--en); display: inline-block; min-width: 1.5em; padding: .18em .4em .22em; margin: 0 1px; border-radius: 4px; background: var(--white); color: var(--ink); text-align: center; }
 #toast { z-index: 6; display: grid; place-items: start center; padding-top: calc(var(--top) + 134 * var(--u)); }
 #toast div { grid-area: 1/1; font: 800 clamp(30px, 5vw, 54px)/1.05 var(--en); color: var(--vis); text-align: center; -webkit-text-stroke: .17em #15100d; paint-order: stroke fill; filter: drop-shadow(0 .07em 0 #15100d); animation: toast 2.6s both; padding: 0 16px; }
@@ -133,7 +121,7 @@ kbd { font: 700 .92em/1 var(--en); display: inline-block; min-width: 1.5em; padd
 
 /* ---- phones: the speed dial stands beside the wheel */
 @media (max-height: 470px) {
-  .incab.touching #hint { bottom: calc(var(--board, 40vh) + 8px); max-width: 320px; }
+  .incab.touching #hint { bottom: 32vh; max-width: 320px; }
   .touching #dial { top: auto; bottom: var(--bot); width: 84px; height: 84px; } .touching #dial.l, .touching #dial.r { left: calc(var(--pad) + var(--wheel) + 12px); right: auto; }
 }
 @media (max-width: 580px) { #way { display: none; } #trek small { display: none; } }

@@ -44,9 +44,14 @@ export function bluntFingers() {
   }, true);
 
   // Taps. Safari on an iPhone zooms in on a double tap, whatever the page says, unless the second one is refused; a refused tap makes no click, so we make it.
+  // Nor does a tap while another finger is down, on GO say: browsers only click for a finger on its own.
   const down = new Map();
   let last = -1e9;
-  addEventListener('touchstart', (e) => { for (const t of e.changedTouches) down.set(t.identifier, { x: t.clientX, y: t.clientY, el: aim(t.target, t.clientX, t.clientY) }); }, { capture: true, passive: true });
+  addEventListener('touchstart', (e) => {
+    const many = e.touches.length > 1;
+    for (const t of e.changedTouches) down.set(t.identifier, { x: t.clientX, y: t.clientY, el: aim(t.target, t.clientX, t.clientY) });
+    if (many) for (const from of down.values()) from.many = true;
+  }, { capture: true, passive: true });
   addEventListener('touchcancel', (e) => { for (const t of e.changedTouches) down.delete(t.identifier); }, true);
   addEventListener('touchend', (e) => {
     const quick = e.timeStamp - last < 500;
@@ -55,7 +60,7 @@ export function bluntFingers() {
       const from = down.get(t.identifier);
       down.delete(t.identifier);
       const el = from?.el, tap = from && Math.hypot(t.clientX - from.x, t.clientY - from.y) < 12, click = el && !el.closest(PRESS);
-      if (click && el.contains(t.target) && !quick) continue; // an ordinary tap: the browser makes the click
+      if (click && el.contains(t.target) && !quick && !from.many) continue; // an ordinary tap: the browser makes the click
       if (!e.cancelable) continue; // the list was being scrolled
       e.preventDefault();
       if (click && tap && el.isConnected) el.click();

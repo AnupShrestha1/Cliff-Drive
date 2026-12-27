@@ -47,15 +47,14 @@ export class CameraRig {
     }
     if (sim.state === 'fallen') { this.watchFall(dt, p, sim); return this.finish(dt); }
     if (this.view === 'cabin') {
-      // Eyes at the windscreen, looking dead ahead: only the truck turns the view, never the steering or the mouse.
-      // The dashboard is a picture drawn over the bottom of the screen (src/dash.js).
-      this.orbit.x = this.orbit.y = 0;
-      this.at.set(...tv.spec.eye).applyQuaternion(root.quaternion).add(p);
+      // In the driver's seat, inside the truck's own cab. Only the truck turns the view, never the steering; dragging looks round for a moment.
+      const eye = tv.eye;
+      this.at.copy(eye.at).applyQuaternion(root.quaternion).add(p);
       if (k) this.head.copy(root.quaternion); else this.head.slerp(root.quaternion, ease(16, dt)); // the neck takes the rattle out
-      const tip = portrait ? -0.2 : -0.24;
-      this.look.copy(this.at).add(_t.set(0, Math.sin(tip), Math.cos(tip)).applyQuaternion(this.head));
+      fov = portrait ? 80 : Math.min(eye.fov, (2 * Math.atan(1.3 / cam.aspect) * 180) / Math.PI); // a very wide screen would bend the cab out of shape
+      const tip = Math.min(eye.tip, (fov * Math.PI) / 360 - eye.low) - this.orbit.y * 0.8, turn = this.orbit.x * 0.55, flat = Math.cos(tip);
+      this.look.copy(this.at).add(_t.set(Math.sin(turn) * flat, Math.sin(tip), Math.cos(turn) * flat).applyQuaternion(this.head));
       cam.up.set(0, 1, 0).applyQuaternion(this.head);
-      fov = portrait ? 80 : 64;
     } else if (this.view === 'wheel') {
       const s = -track.side;
       if (tr) { // rides behind the trailer's outer wheels, the ones that cut the corner

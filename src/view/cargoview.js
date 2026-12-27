@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { roadPose } from '../sim/world.js';
 import { A } from './assets.js';
 import { Pose } from './pose.js';
+import { tuck } from './dents.js';
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _n = new THREE.Matrix4(), _s = new THREE.Vector3(1, 1, 1), _c = new THREE.Color(), _r = new THREE.Quaternion(), _v = new THREE.Vector3();
 const X = new THREE.Vector3(1, 0, 0), NONE = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -68,11 +69,12 @@ export class CargoView {
     if (this.deck) this.deck.push(this.sim.deck.c.translation(), this.sim.deck.c.rotation());
   }
 
-  update(a, dt, time) {
+  update(a, dt, time, dented) {
     this.ref.forEach((q, i) => {
       const { s } = q;
       if (!s.body || !q.pose.set) { for (const t of this.sets) t.m.setMatrixAt(i, NONE); if (this.chutes) for (const c of this.chutes) c.setMatrixAt(i, NONE); return; }
       q.pose.read(a, _p, _q);
+      if (dented) tuck(_p, this.sim.carrier);
       if (this.id !== 'goats') { _m.compose(_p, _q, _s.setScalar(this.id === 'melons' ? s.r : 1)); for (const t of this.sets) t.m.setMatrixAt(i, _m); return; }
       // a goat braces itself in the bed, gallops on thin air, and dangles under a parachute
       const air = !!s.air, k = time * (s.chute ? 5 : 15) + q.look, swing = air && !s.landed || s.chute ? Math.sin(k) * (s.chute ? 0.35 : 0.95) : 0;
@@ -91,7 +93,7 @@ export class CargoView {
     for (const t of this.sets) t.m.instanceMatrix.needsUpdate = true;
     if (this.chutes) for (const c of this.chutes) c.instanceMatrix.needsUpdate = true;
     if (this.bales && this.deck.set) {
-      this.deck.read(a, _p, _q); _m.compose(_p, _q, _s.setScalar(1));
+      this.deck.read(a, _p, _q); _m.compose(_p, _q, dented ? _s.set(0.93, 1, 0.97) : _s.setScalar(1));
       for (const b of this.bales) { this.baleAt.forEach((l, i) => b.setMatrixAt(i, _n.multiplyMatrices(_m, l))); b.instanceMatrix.needsUpdate = true; }
     }
     if (this.bits.length && dt > 0) this.fly(dt);

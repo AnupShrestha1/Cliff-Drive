@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "bash tests/all.sh",
     "test:cargo": "node tests/cargo.mjs",
+    "test:dents": "node tests/dents.mjs && node tests/dents.mjs phone",
     "test:endless": "bash tests/endless.sh",
     "test:gears": "node tests/gears.mjs",
     "test:parked": "node tests/parked.mjs",

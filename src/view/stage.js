@@ -18,6 +18,7 @@ export class Stage {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(52, 1, 0.12, 3200);
     this.mirrorCams = [0, 1].map(() => new THREE.PerspectiveCamera(50, 0.7, 0.05, PHONE ? 260 : 900)); // the drop side, then the mountain side
+    this.camera.layers.enable(1); // what is inside the cab, which the mirrors do not see (cabview.js)
     this.scene.add(this.camera);
     this.sun = new THREE.DirectionalLight('#fff', 3);
     this.sun.castShadow = true;

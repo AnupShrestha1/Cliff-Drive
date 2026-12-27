@@ -1,15 +1,15 @@
-import { boardOf } from './dash.js';
-import { LEVELS, ENDLESS } from './levels.js';
+import { LEVELS, ENDLESS, jobOn } from './levels.js';
 import { LEG } from './sim/endless.js';
-import { DEV, save, store, cash, price, worth, due, UPGRADES, coatOf, hitched, loaded } from './save.js';
+import { DEV, save, store, cash, price, worth, due, UPGRADES, coatOf } from './save.js';
 import { PAINTS } from './view/truckview.js';
 import { TRUCKS, truckById } from './sim/trucks.js';
-import { CARGO, cargoById, fullLoad } from './sim/cargo.js';
+import { cargoById, fullLoad } from './sim/cargo.js';
 import { clamp } from './sim/noise.js';
 import { SWITCHES } from './switches.js';
 import { art, photo, dressPage, MIRROR } from './ui-art.js';
 import { canFill, filled, fill } from './device.js';
 import { hazard, ARROW } from './signs.js';
+const WHEEL = { hauler: 'hauler', rocket: 'hauler', longnose: 'longnose', euro: 'euro', twelve: 'euro', electric: 'euro' }; // four painted steering wheels between ten trucks
 
 const $ = (id) => document.getElementById(id);
 const stars = (n) => `<span class="stars" role="img" aria-label="${n} of 3 stars">${[0, 1, 2].map((i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
@@ -116,7 +116,7 @@ export class UI {
     this.me = document.createElement('div'); this.me.className = 'me'; this.way.append(this.me);
     this.shiftEl.className = sim.track.side > 0 ? 'l' : 'r';
     $('dial').setAttribute('class', sim.track.side > 0 ? 'l' : 'r'); // on the mountain side, so the edge stays in sight
-    const src = `${import.meta.env.BASE_URL}dash/wheel_${boardOf(sim.truck.spec.id)}.webp`; // the steering wheel that goes with this truck's dashboard
+    const src = `${import.meta.env.BASE_URL}dash/wheel_${WHEEL[sim.truck.spec.id] || 'tipper'}.webp`; // the steering wheel on the glass, much like the one in this truck's cab
     if (!$('t-wheel').src.endsWith(src.slice(1))) $('t-wheel').src = src;
     $('t-tip').hidden = true;
   }
@@ -208,9 +208,9 @@ export class UI {
     if (this.mk === key) return this.boxes;
     this.mk = key;
     // a fifth of the picture at most, whichever way the window is short; below the counter, and below the switches too where they reach that far
-    const low = H < 471, plate = this.count.getBoundingClientRect(), sw = this.panel.getBoundingClientRect(), [gx, gy, gw, gh] = MIRROR.glass;
-    const h = Math.round(clamp(Math.min(H * (low ? 0.19 : 0.22), W * 0.15), low ? 64 : 72, 260)), w = Math.round((h * gw) / gh), k = w / gw, edge = plate.left;
-    const pad = Math.round(edge + gx * k), under = !(low && this.touching) && edge + MIRROR.w * k + 6 > sw.left ? sw.bottom + 12 : plate.bottom + 8, y = Math.round(under + gy * k);
+    const low = H < 471 || (this.touching && H < 600), slim = low && this.touching, plate = this.count.getBoundingClientRect(), sw = this.panel.getBoundingClientRect(), [gx, gy, gw, gh] = MIRROR.glass;
+    const h = Math.round(clamp(Math.min(H * (slim ? 0.16 : low ? 0.19 : 0.22), W * 0.15), slim ? 54 : low ? 64 : 72, 260)), w = Math.round((h * gw) / gh), k = w / gw, edge = plate.left;
+    const pad = Math.round(edge + gx * k), under = !(low && this.touching) && edge + MIRROR.w * k + 6 > sw.left ? sw.bottom + 12 : plate.bottom + (slim ? 14 : 8), y = Math.round(under + gy * k);
     document.body.style.setProperty('--under', Math.round(under + MIRROR.h * k * (low ? 0.81 : 1) + 8) + 'px');
     const at = (left) => ({ x: left ? pad : W - w - pad, y, w, h, left });
     this.boxes = [at(side < 0), at(side > 0)];
@@ -241,12 +241,12 @@ export class UI {
   }
 
   home(sel) {
-    const end = sel === LEVELS.length, l = end ? ENDLESS : LEVELS[sel], shut = end ? save.open < 2 : sel >= save.open, t = truckById(save.truck), c = cargoById(loaded()), haul = fullLoad(l, c.id, (hitched(t.id) ? t.trailer : t).load ?? 1), fresh = this.name !== 'home', at = this.screen.querySelector('.film')?.scrollLeft;
+    const end = sel === LEVELS.length, l = end ? ENDLESS : LEVELS[sel], shut = end ? save.open < 2 : sel >= save.open, job = jobOn(l, save.truck), t = truckById(job.truck), c = cargoById(job.cargo), haul = fullLoad(l, c.id, (job.tow ? t.trailer : t).load ?? 1), fresh = this.name !== 'home', at = this.screen.querySelector('.film')?.scrollLeft;
     new Image().src = photo(l.id); // for the curtain, should they drive it
     this.show('home', `<div class="home ${fresh ? 'enter' : ''}"><img class="logo" src="${art('logo')}" alt="Cliff Drive">
       <div class="purse">${DEV ? '<button class="word" data-do="undev" title="Everything is unlocked. Press to go back to your own game.">Leave dev mode</button>' : ''}${bank()}${this.touching && canFill() ? `<button class="knob" data-do="fill" aria-label="Full screen" aria-pressed="${filled()}">${I.full}</button>` : ''}<button class="knob" data-do="sound" aria-label="Sound" title="Sound">${this.speaker()}</button></div>
-      <div class="about"><h2 class="big">${l.name}</h2><p class="facts">${shut ? `<span class="fact">${pic('lock')}Finish ${LEVELS[save.open - 1].name}</span>` : end ? `${save.far ? `<span class="fact pay">Best ${metres(save.far)}</span>` : ''}<span class="fact">${haul} ${haul === 1 ? c.one : c.many}</span><span class="fact">One life</span>` : `<span class="fact pay" aria-label="Pays up to">${pic('money')}${cash(worth(l, haul, haul, c.id))}</span><span class="fact">${haul} ${haul === 1 ? c.one : c.many}</span>`}</p>
-        <div class="loads" role="group" aria-label="What to carry">${CARGO.map((q) => { const shut = q.open > save.open; return `<button class="${q.id === c.id ? 'on' : ''} ${shut ? 'shut' : ''}" data-do="cargo" data-arg="${q.id}" aria-pressed="${q.id === c.id}" title="${q.name}: ${q.note}" aria-label="${q.name}. ${shut ? 'Locked until ' + LEVELS[q.open - 1].name + ' is open' : q.note}">${pic(q.id)}${shut ? `<img class="bolt" src="${art('lock')}" alt="">` : ''}</button>`; }).join('')}</div></div>
+      <div class="about"><h2 class="big">${l.name}</h2><p class="facts">${shut ? `<span class="fact">${pic('lock')}Finish ${LEVELS[save.open - 1].name}</span>` : end ? `${save.far ? `<span class="fact pay">Best ${metres(save.far)}</span>` : ''}<span class="fact">One life</span>` : `<span class="fact pay" aria-label="Pays up to">${pic('money')}${cash(worth(l, haul, haul, c.id))}</span>`}</p>
+        <div class="job" title="${c.note}">${pic(c.id)}<p><b>${haul} ${haul === 1 ? c.one : c.many}</b><span>${job.tow ? 'On a trailer' : 'In the truck bed'}${job.lent ? `. ${t.name} on loan` : ''}</span></p></div></div>
       <div class="act"><button class="word" data-do="shop">${pic('part_tyres')}Workshop</button><button class="go" data-do="drive" data-first ${shut ? 'hidden' : ''}>Drive</button></div>
       <nav class="film" aria-label="Roads">${LEVELS.map((q, i) => { const shut = i >= save.open; return `<button class="road ${i === sel ? 'on' : ''} ${shut ? 'shut' : ''}" style="--pic:url('${photo(q.id, true)}')" data-do="pick" data-arg="${i}" title="${q.name}" aria-label="${q.name}${shut ? ', locked' : ''}">${shut ? `<img class="bolt" src="${art('lock')}" alt="">` : hazard(q.id) + stars(save.stars[q.id] || 0)}</button>`; }).join('')}<button class="road far ${end ? 'on' : ''} ${save.open < 2 ? 'shut' : ''}" style="--pic:url('${photo('endless', true)}')" data-do="pick" data-arg="${LEVELS.length}" title="Endless" aria-label="Endless${save.open < 2 ? ', locked' : ''}">${save.open < 2 ? `<img class="bolt" src="${art('lock')}" alt="">` : hazard('endless') + (save.far ? `<b>${metres(save.far)}</b>` : '')}</button></nav></div>`);
     if (at) this.screen.querySelector('.film').scrollLeft = at;
@@ -257,18 +257,16 @@ export class UI {
   /** While a truck's model is on its way. */
   fetching(id) { const b = this.screen.querySelector(`.lorry[data-arg="${id}"] small`); if (b) b.textContent = 'Fetching'; }
 
-  shop(id = save.truck, tow = false) {
-    const t = truckById(id), r = t.trailer, rigged = save.trailers.includes(t.id), mine = save.trucks.includes(t.id), coat = coatOf(t.id), poor = (c) => (save.money < c ? 'poor' : '');
+  shop(id = save.truck) {
+    const t = truckById(id), mine = save.trucks.includes(t.id), coat = coatOf(t.id), poor = (c) => (save.money < c ? 'poor' : '');
     const spent = this.name === 'shop' && this.had > save.money; this.had = save.money;
-    const carry = tow ? r : t, bar = (label, v, of) => { const lo = Math.min(...of), hi = Math.max(...of); return `<span>${label}</span><i style="--v:${Math.round(12 + (88 * (v - lo)) / (hi - lo))}%"></i>`; }; // from the least of all of them to the most, so no two look alike that are not
-    const rigs = [...TRUCKS, ...TRUCKS.flatMap((q) => q.trailer || [])], deep = (q) => q.bed.y1 - q.bed.y0, load = (q) => q.load ?? 1;
+    const bar = (label, v, of) => { const lo = Math.min(...of), hi = Math.max(...of); return `<span>${label}</span><i style="--v:${Math.round(12 + (88 * (v - lo)) / (hi - lo))}%"></i>`; }; // from the least of all of them to the most, so no two look alike that are not
+    const deep = (q) => q.bed.y1 - q.bed.y0, load = (q) => q.load ?? 1;
     const fleet = TRUCKS.map((q) => { const own = save.trucks.includes(q.id); return `<button class="lorry ${q.id === t.id ? 'on' : ''} ${own ? 'own' : ''}" data-do="truck" data-arg="${q.id}" aria-pressed="${q.id === t.id}" aria-label="${q.name}" title="${q.name}">${pic('truck_' + q.id)}<small>${own ? '' : cash(q.cost)}</small></button>`; }).join('');
     this.show('shop', `<div class="shop"><div class="garage" role="group" aria-label="Trucks">${fleet}</div>
       <div class="purse">${bank()}<button class="word" data-do="home" data-first>Done</button></div>
-      <div class="model"><h2 class="big">${t.name}</h2><div class="meters">${bar('Power', t.power, TRUCKS.map((q) => q.power))}${bar('Brakes', t.brake, TRUCKS.map((q) => q.brake))}${bar('Load', load(carry), rigs.map(load))}${bar('Sides', deep(carry), rigs.map(deep))}</div>
-        ${r && mine ? `<div class="hitch" role="group" aria-label="What the truck carries"><button class="word ${tow ? '' : 'red'}" data-do="body" data-arg="bed" aria-pressed="${!tow}">Tipper</button><button class="word ${tow ? 'red' : ''}" data-do="body" data-arg="trailer" aria-pressed="${tow}">Trailer</button></div>` : ''}
-        ${tow ? `<span class="plus">+${Math.round((r.load - 1) * 100)}% load</span>` : ''}
-        ${tow && mine && !rigged ? `<button class="go ${poor(r.cost)}" data-do="rig" data-arg="${t.id}">Buy ${cash(r.cost)}</button>` : ''}${mine ? '' : `<button class="go ${poor(t.cost)}" data-do="hire" data-arg="${t.id}">Buy ${cash(t.cost)}</button>`}</div>
+      <div class="model"><h2 class="big">${t.name}</h2><div class="meters">${bar('Power', t.power, TRUCKS.map((q) => q.power))}${bar('Brakes', t.brake, TRUCKS.map((q) => q.brake))}${bar('Load', load(t), TRUCKS.map(load))}${bar('Sides', deep(t), TRUCKS.map(deep))}</div>
+        ${t.trailer ? '<span class="plus">Pulls trailers</span>' : ''}${mine ? '' : `<button class="go ${poor(t.cost)}" data-do="hire" data-arg="${t.id}">Buy ${cash(t.cost)}</button>`}</div>
       <div class="tins" ${mine ? '' : 'hidden'}>${PAINTS.map((p, i) => { const own = save.paints.includes(i); return `<button class="tin ${coat === i ? 'on' : ''}" data-do="paint" data-arg="${i}" title="${i || t.id === 'tipper' ? p.name : 'Factory'}" aria-label="${i || t.id === 'tipper' ? p.name : 'Factory'} paint">${own ? '' : cash(p.cost)}<i style="--a:${p.cab || t.tin[0]};--b:${p.body || t.tin[1]}"></i></button>`; }).join('')}</div>
       <div class="wire">${UPGRADES.map((u) => { const n = save.up[u.id], full = n >= 3, c = u.cost[n]; return `<button class="part ${full ? 'full' : poor(c)}" data-do="buy" data-arg="${u.id}" title="${u.name}: ${u.note}" aria-label="${u.name}. ${u.note}. ${n} of 3 fitted. ${full ? '' : cash(c)}">${pic('part_' + u.id)}<b>${u.short}</b><span class="pips">${[0, 1, 2].map((k) => `<i class="${k < n ? 'in' : ''}"></i>`).join('')}</span><strong>${full ? 'Max' : cash(c)}</strong></button>`; }).join('')}</div></div>`);
     if (spent) this.screen.querySelector('.bank').classList.add('paid');

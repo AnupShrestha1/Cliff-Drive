@@ -10,6 +10,7 @@ import { Pose } from './pose.js';
 import { boxUV, rubbleMaterial } from './terrain.js';
 import { trafficTipper, repaint } from './truckview.js';
 import { CargoView } from './cargoview.js';
+import { tuck } from './dents.js';
 import { woodTexture, boardTexture, milestoneTexture, SLOGANS } from './paint.js';
 
 let stoneGeo;
@@ -426,9 +427,9 @@ export class Props {
   }
 
   update(a, dt, time) {
-    this.cargo?.update(a, dt, time);
+    this.cargo?.update(a, dt, time, this.dented);
     for (const q of this.stoneRef) {
-      if (q.s.body && q.pose.set) { q.pose.read(a, _p, _q); q.m.setMatrixAt(q.j, _m.compose(_p, _q, _s.setScalar(q.s.r))); }
+      if (q.s.body && q.pose.set) { q.pose.read(a, _p, _q); if (this.dented) tuck(_p, this.sim.carrier); q.m.setMatrixAt(q.j, _m.compose(_p, _q, _s.setScalar(q.s.r))); }
       else q.m.setMatrixAt(q.j, _m.makeScale(0, 0, 0));
     }
     for (const m of this.stones) m.instanceMatrix.needsUpdate = true;

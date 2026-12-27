@@ -11,7 +11,7 @@ for n, w in SIZE.items():
     im = Image.open(f'{S}{n}.png').convert('RGBA')
     if not n.startswith(('btn', 'rim')): im = im.crop(im.getbbox())
     out(im.resize((w, round(im.height * w / im.width)), Image.LANCZOS), f'{D}{n}.webp', 88)
-# the dashboard goat, head on shoulders, as one picture (same proportions as #dash .goat in style.css)
+# the dashboard goat, head on shoulders, as one picture (from the painted dashboard the game once had)
 b, h = (Image.open(f'assets-src/dash/{n}.png').convert('RGBA') for n in ('goat_body', 'goat_head'))
 w = 360; b = b.resize((w, round(b.height * w / b.width)), Image.LANCZOS); hw = round(w * 1.36); h = h.resize((hw, round(h.height * hw / h.width)), Image.LANCZOS)
 top = h.height - round(b.height * .26); g = Image.new('RGBA', (hw, top + b.height)); g.alpha_composite(b, (round(w * .18), top)); g.alpha_composite(h, (0, 0)); out(g, D + 'goat.webp', 88)

@@ -3,32 +3,29 @@ import '@fontsource/barlow-condensed/600.css';
 import '@fontsource/barlow-condensed/700.css';
 import '@fontsource/barlow-condensed/800.css';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { A, loadAssets, loadTruck } from './view/assets.js';
+import { loadAssets, loadTruck } from './view/assets.js';
 import { Stage } from './view/stage.js';
 import { PHONE, fill, filled, fillOnce } from './device.js';
 import { LevelView } from './view/levelview.js';
 import { PAINTS } from './view/truckview.js';
 import { VIEWS } from './view/cameras.js';
 import { Sim, DT } from './sim/world.js';
-import { LEVELS, ENDLESS } from './levels.js';
+import { LEVELS, ENDLESS, jobOn } from './levels.js';
 import { endlessLevel, LEG } from './sim/endless.js';
 import { TRUCKS, truckById } from './sim/trucks.js';
 import { Input } from './input.js';
 import { bluntFingers } from './touch.js';
 import { Audio } from './audio.js';
 import { UI } from './ui.js';
-import { Dash } from './dash.js';
 import { SWITCHES, freshSwitches, wire } from './switches.js';
 import { Platform } from './platform.js';
-import { DEV, save, store, unlock, payout, worth, due, cash, coatOf, hitched, loaded, UPGRADES } from './save.js';
-import { cargoById } from './sim/cargo.js';
+import { DEV, save, store, unlock, payout, worth, due, cash, coatOf, UPGRADES } from './save.js';
 
 if (DEV) unlock({ roads: LEVELS.length, trucks: TRUCKS, paints: PAINTS });
 
 const canvas = document.getElementById('view');
 const input = new Input(), audio = new Audio(), ui = new UI(input, act);
 const IDLE = { throttle: 0, brake: 0, steer: 0, hand: true, tip: 0, horn: false };
-const dash = new Dash(document.getElementById('dash'));
 let stage, view, sim, mode = 'boot', index = 0, pick = 0, last = 0, acc = 0, slow = 1, idleT = 0;
 let sw = freshSwitches(); // what is switched on in the cab
 let nag = 0;
@@ -36,9 +33,14 @@ let spree = []; // when the last few boulders fell off
 let run = null; // this trip: { falls, time, from, stones, damage }
 let busy = false, fellT = 0, still = 0;
 let craneAt = -1e9; // when R was first pressed: it takes two
-let shown = truckById(save.truck).id; // the truck on screen: yours, or one you are looking over in the workshop
-let towing = hitched(shown); // is its trailer on? the same goes: you may look before you buy
 const LAST = LEVELS.length; // where the road without an end stands in the list
+let shown, towing, hauling; // the truck on screen, whether it has a trailer on, and its load
+const jobAt = (i) => jobOn(i === LAST ? ENDLESS : LEVELS[i], save.truck); // every road comes with its own load, and some with a trailer
+const plain = (id = save.truck) => ({ truck: truckById(id).id, tow: false, cargo: 'stones' }); // how a truck stands in the workshop
+const wear = (j) => { shown = j.truck; towing = j.tow; hauling = j.cargo; };
+const worn = (j) => shown === j.truck && towing === j.tow && hauling === j.cargo;
+const fetchRig = ({ truck, tow }) => { const t = truckById(truck); return Promise.all([loadTruck(t.model), tow && loadTruck(t.trailer.model)]); };
+const lost = () => ui.toast('No connection', 'The truck could not be fetched. Try again.');
 const newest = () => Math.min(save.open, LAST) - 1; // the furthest of the ten roads that is open
 const look = () => ({ truck: shown, paint: coatOf(shown), sides: save.up.sides });
 
@@ -49,11 +51,11 @@ async function boot() {
   Platform.onPause = () => audio.hold(true);
   Platform.onResume = () => audio.hold(false);
   stage = new Stage(canvas);
+  index = pick = newest();
+  wear(jobAt(pick));
   await Promise.all([portal, RAPIER.init(), loadAssets((f) => ui.loading(0.1 + f * 0.8), truckById(shown).model, towing && truckById(shown).trailer.model), document.fonts.load('700 40px "Baloo 2"', 'खA'), document.fonts.load('700 40px "Barlow Condensed"'), document.fonts.load('800 40px "Barlow Condensed"')]);
   ui.loading(0.95);
-  if (towing && !A.gltf[truckById(shown).trailer.model]) towing = false;
   audio.sound = save.sound; audio.music = save.music;
-  index = pick = newest();
   await frames(2);
   buildRoad(index);
   document.body.classList.remove('booting');
@@ -67,8 +69,7 @@ async function boot() {
 function buildRoad(i) {
   const level = i === LAST ? endlessLevel(Math.ceil(Math.random() * 1e5)) : LEVELS[i], same = view && view.sim.level === level;
   const old = sim;
-  sim = new Sim(RAPIER, { level, cargo: loaded(), truck: shown, trailer: towing, upgrades: save.up, track: same ? view.sim.track : undefined });
-  dash.dress(shown); // its dashboard is fetched now, not when the driver first looks at it
+  sim = new Sim(RAPIER, { level, cargo: hauling, truck: shown, trailer: towing, upgrades: save.up, track: same ? view.sim.track : undefined });
   if (same) view.attach(sim, look());
   else { if (view) view.dispose(); view = new LevelView(stage, sim, look()); }
   if (old) old.dispose();
@@ -77,12 +78,14 @@ function buildRoad(i) {
   stage.warm();
 }
 
-async function travel(i, then) {
+async function travel(i, then, job = jobAt(i)) {
   if (busy) return;
   busy = true;
   Platform.play(false);
   const l = i === LAST ? ENDLESS : LEVELS[i];
   await ui.curtain(true, l.name, l.tip);
+  try { await fetchRig(job); } catch { busy = false; ui.curtain(false); return lost(); }
+  wear(job);
   ui.clear(); ui.showHud(false);
   await Platform.advert();
   await frames(2);
@@ -117,6 +120,23 @@ function goHome() {
   view.rig.show = { angle: 0.6, far: 11.5, high: 2, shift: -2.3, low: 1.2, lowTall: 0.2 };
   view.rig.cut();
   ui.home(pick);
+  stand(pick);
+}
+/** On the home screen the truck stands ready for the road you are looking at, load and all. */
+async function stand(i) {
+  const job = jobAt(i);
+  try { await fetchRig(job); } catch { return; } // it is asked for again before the drive
+  if (mode !== 'home' || pick !== i || busy || worn(job)) return;
+  wear(job); refit();
+}
+/** Into the workshop with your own truck, whatever the last road lent you. */
+async function workshop() {
+  const job = plain(), open = () => { mode = 'shop'; view.rig.show = { angle: 0.86, far: 13.5, high: 2.7, shift: -0.9, low: 0.6, lowTall: 2 }; ui.shop(shown); };
+  if (mode !== 'home') return travel(index === LAST ? newest() : index, open, job);
+  busy = true;
+  try { await fetchRig(job); } catch { return lost(); } finally { busy = false; }
+  if (!worn(job)) { wear(job); refit(); }
+  open();
 }
 
 /** Back to the last milestone with whatever was still in the bed when it was passed. */
@@ -191,39 +211,28 @@ function act(what, arg) {
   if (what.startsWith('nav-')) return ui.move(what.slice(4));
   if (what === 'back') { if (mode === 'pause' || mode === 'shop') act('pause'); return; }
   if (what !== 'yes' && !what.startsWith('gear-') && (!['retry', 'rescue'].includes(what) || ui.name)) audio.knock();
-  if (what === 'pick') { pick = +arg; ui.home(pick); }
-  else if (what === 'cargo') {
-    const c = cargoById(arg);
-    if (mode !== 'home' || c.id === loaded()) return;
-    if (c.open > save.open) return ui.toast(`${c.name}: not yet`, `Nobody trusts you with that until you have opened ${LEVELS[c.open - 1].name}.`);
-    save.cargo = c.id; store(); refit(); audio.cargo(c.id, 0.7); ui.home(pick);
-  } else if (what === 'drive') { if (pick === LAST ? save.open > 1 : pick < save.open) { fillOnce(); travel(pick, begin); } }
+  if (what === 'pick') { pick = +arg; ui.home(pick); stand(pick); }
+  else if (what === 'drive') { if (pick === LAST ? save.open > 1 : pick < save.open) { fillOnce(); travel(pick, begin); } }
   else if (what === 'undev') { const u = new URL(location.href); u.searchParams.delete('dev'); location.replace(u); }
   else if (what === 'tray') ui.tray();
   else if (what === 'fill') fill(!filled());
   else if (what === 'next') { pick = index + 1; travel(pick, begin); }
   else if (what === 'again') travel(index, begin);
-  else if (what === 'home') { if (mode === 'home' || mode === 'shop') { if (shown !== save.truck || towing !== hitched(shown)) { shown = save.truck; towing = hitched(shown); refit(); } mode = 'home'; view.rig.show.angle = 0.6; goHome(); } else { pick = index; travel(index === LAST ? newest() : index, goHome); } }
-  else if (what === 'shop') { const open = () => { mode = 'shop'; view.rig.show = { angle: 0.86, far: 13.5, high: 2.7, shift: -0.9, low: 0.6, lowTall: 2 }; ui.shop(shown, towing); }; if (mode === 'home') open(); else travel(index === LAST ? newest() : index, open); }
+  else if (what === 'home') { if (mode === 'home' || mode === 'shop') goHome(); else { pick = index; travel(index === LAST ? newest() : index, goHome, jobAt(pick)); } }
+  else if (what === 'shop') workshop();
   else if (what === 'buy') {
     const u = UPGRADES.find((q) => q.id === arg), n = save.up[arg];
-    if (n < 3 && save.money >= u.cost[n]) { save.money -= u.cost[n]; save.up[arg]++; store(); audio.coin(3); refit(); ui.shop(shown, towing); } else if (n < 3) ui.toast('Not yet', `${cash(u.cost[n] - save.money)} short. One more trip.`);
+    if (n < 3 && save.money >= u.cost[n]) { save.money -= u.cost[n]; save.up[arg]++; store(); audio.coin(3); refit(); ui.shop(shown); } else if (n < 3) ui.toast('Not yet', `${cash(u.cost[n] - save.money)} short. One more trip.`);
   } else if (what === 'paint') {
     const i = +arg;
     if (!save.paints.includes(i)) { if (save.money < PAINTS[i].cost) return ui.toast('Not yet', `${cash(PAINTS[i].cost - save.money)} short. One more trip.`); save.money -= PAINTS[i].cost; save.paints.push(i); audio.coin(3); }
-    save.coats[shown] = i; store(); view.truck.setPaint(i); ui.shop(shown, towing);
+    save.coats[shown] = i; store(); view.truck.setPaint(i); ui.shop(shown);
   } else if (what === 'truck') showTruck(arg);
-  else if (what === 'body') showTruck(shown, arg === 'trailer');
   else if (what === 'hire') {
     const t = truckById(arg);
     if (save.trucks.includes(t.id)) return;
     if (save.money < t.cost) return ui.toast('Not yet', `${cash(t.cost - save.money)} short. Deliver a few more loads.`);
-    save.money -= t.cost; save.trucks.push(t.id); save.truck = t.id; store(); audio.coin(3); ui.shop(shown, towing);
-  } else if (what === 'rig') {
-    const r = truckById(arg).trailer;
-    if (!r || save.trailers.includes(arg)) return;
-    if (save.money < r.cost) return ui.toast('Not yet', `${cash(r.cost - save.money)} short. Deliver a few more loads.`);
-    save.money -= r.cost; save.trailers.push(arg); save.hitch[arg] = true; store(); audio.coin(3); ui.shop(shown, towing);
+    save.money -= t.cost; save.trucks.push(t.id); save.truck = t.id; store(); audio.coin(3); ui.shop(shown);
   } else if (what === 'pause') { if (mode === 'drive') { mode = 'pause'; Platform.play(false); audio.setHorn(false); ui.showHud(false); ui.pause(); } else if (mode === 'pause') act('resume'); else if (mode === 'shop') act('home'); }
   else if (what === 'end') { if (mode === 'pause' && sim.level.endless) { mode = 'done'; endRun('Run ended'); } }
   else if (what === 'resume') { mode = 'drive'; ui.clear(); ui.showHud(true, sim, run); input.clear(); Platform.play(true); }
@@ -271,21 +280,21 @@ function shift(d) {
 input.onTap = act;
 
 /** Rolls another truck into the workshop. One you own becomes the one you drive; the rest are only for looking until paid for. */
-async function showTruck(id, tow = hitched(id)) {
+async function showTruck(id) {
   const t = truckById(id);
-  if (t.id === shown && tow === towing) return;
+  if (t.id === shown) return;
   busy = true;
   ui.fetching(t.id);
-  try { await Promise.all([loadTruck(t.model), tow && loadTruck(t.trailer.model)]); } catch { busy = false; ui.shop(shown, towing); return ui.toast('No connection', `The ${t.name} could not be fetched. Try again.`); }
+  try { await fetchRig(plain(t.id)); } catch { busy = false; ui.shop(shown); return lost(); }
   busy = false;
-  shown = t.id; towing = tow;
-  if (save.trucks.includes(shown)) { save.truck = shown; if (save.trailers.includes(shown)) save.hitch[shown] = tow; store(); }
+  wear(plain(t.id));
+  if (save.trucks.includes(shown)) { save.truck = shown; store(); }
   refit();
-  ui.shop(shown, towing);
+  ui.shop(shown);
 }
 
 /** Fit new parts straight away so the truck on show has them. */
-function refit() { const old = sim; sim = new Sim(RAPIER, { level: LEVELS[index], cargo: loaded(), truck: shown, trailer: towing, upgrades: save.up, track: old.track, quick: true }); view.attach(sim, look()); old.dispose(); view.rig.fresh = true; }
+function refit() { const old = sim; sim = new Sim(RAPIER, { level: LEVELS[index], cargo: hauling, truck: shown, trailer: towing, upgrades: save.up, track: old.track, quick: true }); view.attach(sim, look()); old.dispose(); view.rig.fresh = true; }
 
 /** Something has gone over the side. It costs you, so it had better be funny. */
 function spilled() {
@@ -362,7 +371,7 @@ function coach(inp, dt) {
   }
   const { endless } = sim.level;
   if (sim.load.inBed === 0) return endless ? ui.hint(null) : ui.hint(`The bed is empty. ${k('R')} goes back to when it was not`, 'The bed is empty. Pause, then "Last milestone"');
-  if (!seen.go) { if (z > run.from + 9) { seen.go = 1; store(); } return ui.hint(`${k('W')} or ${k('↑')} to drive, ${k('A')} ${k('D')} to steer. No rush.`, 'Hold GO to drive. Turn the wheel to steer.'); }
+  if (!seen.go) { if (z > run.from + (ui.touching ? 2 : 9)) { seen.go = 1; store(); } return ui.hint(`${k('W')} or ${k('↑')} to drive, ${k('A')} ${k('D')} to steer. No rush.`, 'Hold GO to drive. Turn the wheel to steer.'); }
   if (sim.trailer && !seen.tow) { if (z > run.from + 45) { seen.tow = 1; store(); } return ui.hint('A trailer cuts the corner. Swing wide before you turn in.'); }
   if (endless && !seen.endless && z > 14) { if (z > 60) { seen.endless = 1; store(); } return ui.hint('Every milestone pays for what is still in the bed. Go over the edge and the run is over.'); }
   const goat = sim.goats.find((g) => g.state === 'graze' && g.z - z > 0 && g.z - z < 34);
@@ -426,10 +435,9 @@ function step(dt) {
   }
   const live = mode === 'drive', cabin = view.rig.view === 'cabin' && !view.rig.show, s = view.rig.view;
   const boxes = ui.mirrorBoxes(live && save.mirror && (s === 'chase' || s === 'far' || s === 'cabin') && !sim.atYard, sim.track.side);
-  dash.update(cabin && (live || mode === 'pause' || mode === 'done'), mode === 'pause' ? 0 : dt, sim, view.theme.night, { fall: view.theme.snow ? 0.8 : sim.level.rain || 0, snow: view.theme.snow, wipers: sw.wipers });
   if (live) view.lights = sw.lights;
   document.body.classList.toggle('incab', cabin && live);
-  view.update(acc / DT, mode === 'pause' ? 0 : dt * slow, { braking: inp.brake > 0.05 && sim.truck.gear > 0, mirror: !!boxes, hazard: live && sw.hazard });
+  view.update(acc / DT, mode === 'pause' ? 0 : dt * slow, { braking: inp.brake > 0.05 && sim.truck.gear > 0, mirror: !!boxes, hazard: live && sw.hazard, wipers: live && sw.wipers });
   audio.setHorn(live && inp.horn);
   audio.update(dt, mode === 'pause' ? null : sim, { theme: view.theme, inp, cabin, active: live || mode === 'fallen', sw: live ? sw : null });
   if (live) { ui.frame(sim); ui.gears(save.manual, sim.truck.advice); coach(inp, dt); ui.switches(sw, nag > 0.6 ? (sw.engine ? 'park' : 'engine') : sim.heat > 0.55 && sim.truck.speed > 1 ? (!sw.retard ? 'retard' : !sw.low ? 'low' : '') : ''); }

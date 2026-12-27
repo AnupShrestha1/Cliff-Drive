@@ -3,6 +3,9 @@ import { A } from './assets.js';
 import { COUPLING } from '../sim/trucks.js';
 import { TruckView } from './truckview.js';
 import { Pose } from './pose.js';
+import { PHONE } from '../device.js';
+import { join } from './onepiece.js';
+import { markParts } from './dents.js';
 
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _d = new THREE.Vector3();
@@ -14,6 +17,8 @@ const _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _d = new THREE.Vect
 export class TrailerView {
   constructor(tractor, sides, spec) {
     this.spec = spec;
+    markParts(A.gltf[spec.model]);
+    if (PHONE) join(A.gltf[spec.model], tractor.mats);
     const root = (this.root = new THREE.Group()), src = A.gltf[spec.model].scene.clone(true), mats = tractor.mats;
     root.add(src);
     this.n = {}; this.mats = mats;

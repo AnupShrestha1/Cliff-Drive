@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { A } from './assets.js';
 import { TRUCKS } from '../sim/trucks.js';
 import { Pose } from './pose.js';
+import { PHONE } from '../device.js';
+import { join, whole } from './onepiece.js';
+import { CabView, seatOf, takeWipers } from './cabview.js';
+import { bend, blow, markParts, pieces, practise, room } from './dents.js';
 
 const AREA = { cab: [0, 1290, 484, 368], body: [492, 1290, 484, 368] }; // painted areas of the truck's texture
 export const PAINTS = [
@@ -63,18 +67,25 @@ export function trafficTipper(paint) {
 }
 
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
-const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _d = new THREE.Vector3(), _m = new THREE.Matrix4();
+const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _d = new THREE.Vector3(), _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 
 /** The player's truck: draws whatever state the physics is in, plus dents, lamps and lost parts. */
 export class TruckView {
   constructor(paint = 0, sides = 0, spec = TRUCKS[0], tow = false) {
     this.spec = spec;
     const root = (this.root = new THREE.Group());
-    const src = A.gltf[spec.model].scene.clone(true);
-    root.add(src);
+    const model = A.gltf[spec.model];
     this.n = {};
     this.mats = {};
     const mats = new Map();
+    markParts(model);
+    if (PHONE) { // drawn in far fewer steps
+      if (!model.own) { model.own = {}; model.scene.traverse((o) => { if (o.isMesh) model.own[o.material.name] = o.material; }); }
+      join(model, model.own);
+    }
+    takeWipers(model, spec.id);
+    const src = model.scene.clone(true);
+    root.add(src);
     src.traverse((o) => {
       if (o.name) this.n[o.name] = o;
       if (!o.isMesh) return;
@@ -92,6 +103,11 @@ export class TruckView {
       o.castShadow = !glass;
       o.receiveShadow = !glass;
     });
+    if (PHONE) {
+      for (const [k, m] of Object.entries(model.own)) this.mats[k] ||= m.clone();
+      const m = this.mats.Whole = whole(this.mats);
+      src.traverse((o) => { if (o.isMesh && o.material.name === 'Whole') o.material = m; });
+    }
     this.mats.Glass.depthWrite = false;
     this.mats.Glass.roughness = 0.08;
     this.mats.Glass.opacity = 0.2;
@@ -104,6 +120,9 @@ export class TruckView {
     this.ramTop = new THREE.Vector3(0, box.max.y - spec.hinge[0], this.ram.position.z - spec.hinge[1]);
     this.wheelBase = this.n.SteeringWheel.quaternion.clone();
     this.pose = new Pose();
+    this.eye = seatOf(spec.id);
+    this.cab = new CabView(this);
+    practise(pieces(this.n.Cab)[0]);
     this.w = null;
     this.tilt = this.gate = this.steer = 0;
     this.lost = new Map();
@@ -124,7 +143,7 @@ export class TruckView {
 
   setPaint(i) {
     const p = PAINTS[i] || PAINTS[0];
-    for (const k of ['Paint_Cab', 'Paint_Body']) {
+    for (const k of this.mats.Whole ? ['Whole'] : ['Paint_Cab', 'Paint_Body']) {
       const m = this.mats[k];
       this.base ||= {};
       this.base[k] ||= m.map;
@@ -136,15 +155,18 @@ export class TruckView {
   raiseSides(n) {
     const mat = new THREE.MeshStandardMaterial({ map: A.tex.wood || null, color: '#a87842', roughness: 0.85 });
     const B = this.spec.bed, [hy, hz] = this.spec.hinge, h = 0.18, len = B.z1 - B.z0;
+    this.planks = []; // not `own`: that is for shapes a dent has reworked
     for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(0.05, h - 0.025, len - 0.1), mat);
       b.position.set(s * (B.x + 0.05), B.y1 + 0.06 + h * (i + 0.5) - hy, (B.z0 + B.z1) / 2 - hz);
       b.castShadow = b.receiveShadow = true;
+      this.planks.push(b.geometry);
       this.n.TipperBody.add(b);
     }
     for (const s of [-1, 1]) for (const z of [B.z0 + 0.4, (B.z0 + B.z1) / 2, B.z1 - 0.4]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, h * n + 0.12, 0.09), this.mats.Steel);
       post.position.set(s * (B.x + 0.1), B.y1 + (h * n) / 2 - hy + 0.03, z - hz);
+      this.planks.push(post.geometry);
       this.n.TipperBody.add(post);
     }
   }
@@ -193,32 +215,14 @@ export class TruckView {
 
   /** Crumples the bodywork around a blow. `local` and `dir` are in truck space. */
   dent(local, dir, dv) {
-    const R = Math.min(1.3, 0.45 + dv * 0.16), depth = Math.min(0.34, dv * 0.055);
+    const hit = blow(dv);
+    if (!hit) return;
     this.root.updateMatrixWorld(true);
-    for (const name of this.soft || ['Cab', 'Bumper', 'TipperBody', 'Tailgate', 'Door_L', 'Door_R', 'Mirror_L', 'Mirror_R', 'Chassis']) {
+    const home = _m.copy(this.root.matrixWorld).invert(), cab = this.cab && ((p) => (this.cab.shields(p) ? 0 : 1));
+    for (const name of this.soft || ['Cab', 'Glass', 'Bumper', 'TipperBody', 'Tailgate', 'Door_L', 'Door_R', 'Mirror_L', 'Mirror_R', 'Chassis']) {
       const node = this.n[name];
-      if (!node || !node.visible) continue;
-      node.traverse((o) => {
-        if (!o.isMesh || (o !== node && o.name in this.n && o.name !== name)) return;
-        _m.copy(this.root.matrixWorld).invert().multiply(o.matrixWorld);
-        const inv = _m.clone().invert(), at = _p.copy(local).applyMatrix4(inv), push = _d.copy(dir).transformDirection(inv);
-        const g = o.geometry;
-        if (!g.boundingSphere) g.computeBoundingSphere();
-        if (at.distanceTo(g.boundingSphere.center) > g.boundingSphere.radius + R) return;
-        if (!o.userData.own) { o.geometry = g.clone(); o.userData.own = true; }
-        const pos = o.geometry.attributes.position;
-        let any = false;
-        for (let i = 0; i < pos.count; i++) {
-          _v.fromBufferAttribute(pos, i);
-          const d = _v.distanceTo(at);
-          if (d > R) continue;
-          const k = (1 - d / R) ** 2, j = 0.75 + 0.5 * Math.abs(Math.sin(_v.x * 23 + _v.y * 31 + _v.z * 17));
-          _v.addScaledVector(push, depth * k * j);
-          pos.setXYZ(i, _v.x, _v.y, _v.z);
-          any = true;
-        }
-        if (any) pos.needsUpdate = true;
-      });
+      if (!node?.visible) continue;
+      for (const o of pieces(node)) if (bend(o, _m2.multiplyMatrices(home, o.matrixWorld), local, dir, hit, room(name, dir), name === 'Cab' || name === 'Glass' ? cab : null) && room(name, dir) < 0.2) this.bedDented = true;
     }
   }
 
@@ -238,6 +242,8 @@ export class TruckView {
   smashGlass() { this.n.Glass.visible = false; }
 
   dispose() {
+    this.cab.dispose();
+    for (const g of this.planks || []) g.dispose();
     this.root.traverse((o) => { if (o.isMesh && o.userData.own) o.geometry.dispose(); });
     for (const m of Object.values(this.mats)) m.dispose();
   }

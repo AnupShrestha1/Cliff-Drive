@@ -30,7 +30,7 @@ export async function loadAssets(onProgress = () => {}, truck = 'truck', trailer
   }));
   tex('rock', true); tex('rock_n', false); tex('dirt', true); tex('dirt_n', false); tex('grass', true); tex('foliage', true, false);
   jobs.push(loadTruck(truck));
-  if (trailer) jobs.push(loadTruck(trailer).catch(() => {})); // without it the truck drives with its own bed
+  if (trailer) jobs.push(loadTruck(trailer));
   for (const n of ['truck_low', 'traffic', 'cargo']) jobs.push(fetched(gl, `${base}models/${n}.glb`).then((g) => { A.gltf[n] = g; }).catch((e) => { if (n !== 'traffic') throw e; }));
   let done = 0;
   jobs.forEach((j) => j.then(() => onProgress(++done / jobs.length)));

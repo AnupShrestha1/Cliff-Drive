@@ -120,6 +120,7 @@ export class LevelView {
     if (this.props.cargo?.handle(e, fx)) return;
     if (e.type === 'hit') {
       (e.trailer ? this.trailer : this.truck).dent(e.local, e.dir, e.dv);
+      this.props.dented = !!(this.trailer || this.truck).bedDented;
       rig.shake = Math.max(rig.shake, Math.min(0.5, e.dv * 0.09));
       fx.puff(e.p, Math.min(14, 3 + e.dv * 3), 0.3, { color: dust, size: 0.35 + e.dv * 0.08, grow: 1.6, life: 1.1, alpha: 0.5, burst: 1.5 + e.dv * 0.4 });
       fx.puff(e.p, Math.min(16, 2 + e.dv * 4), 0.2, { color: e.other === 'vehicle' ? '#d9d4c8' : '#8d8478', size: 0.045, grow: 0, life: 1, alpha: 1, burst: 3 + e.dv, lift: 3, fall: 9.8, drag: 0.2, hard: 1 });
@@ -178,12 +179,14 @@ export class LevelView {
     }
   }
 
-  update(a, dt, { braking = false, mirror = false, hazard = false } = {}) {
+  update(a, dt, { braking = false, mirror = false, hazard = false, wipers = false } = {}) {
     this.time += dt;
     const { sim, stage } = this;
     const lamps = { braking, lights: this.lights, time: this.time, hazard: hazard || sim.state === 'fallen' };
     this.truck.update(a, sim.truck, lamps);
     this.trailer?.update(a, sim.trailer);
+    const { snow, night } = this.theme;
+    this.truck.cab.update(this.rig.view === 'cabin' && !this.rig.show && sim.state !== 'fallen', dt, sim, { night, snow, fall: snow ? 0.8 : sim.level.rain || 0, wipers, glass: mirror && stage.glass });
     const fresh = this.props.legs && this.props.follow();
     if (fresh) this.dress(fresh);
     this.props.update(a, dt, this.time);

@@ -1,8 +1,7 @@
 /*
- * What the truck can carry. Boulders are the everyday load; the others pay more and each misbehaves in its own way.
+ * What a truck can carry. Which road carries what is in src/levels.js. Boulders are the everyday load; the others pay more and each misbehaves in its own way.
  *   pay    how much a full load is worth, against a full load of boulders (a piano has no heap to pay double, so its number is higher)
  *   pair   what each is worth when a trailer brings two, against one on its own: a trailer is not twice the work
- *   open   how many roads have to be open before anyone will trust you with it
  *   size   half width, height and length of one piece, metres (round ones: smallest and largest radius)
  *   grip   friction on the move: [resting in the bed, up on the heap]
  *   roll   how hard the round ones are to set rolling
@@ -10,7 +9,7 @@
  */
 export const CARGO = [
   {
-    id: 'stones', one: 'boulder', many: 'boulders', name: 'Boulders', pay: 1, open: 1, hop: 1,
+    id: 'stones', one: 'boulder', many: 'boulders', name: 'Boulders', pay: 1, hop: 1,
     note: 'Honest rocks. They bounce.',
     tip: 'Every boulder you deliver is worth money. The ones on the heap pay double.',
     count: (n, load) => Math.round(n * load),
@@ -19,7 +18,7 @@ export const CARGO = [
     over: 'The boulders arrived. Just not here.',
   },
   {
-    id: 'melons', one: 'watermelon', many: 'watermelons', name: 'Watermelons', pay: 1.2, open: 2, hop: 0.7, ball: true,
+    id: 'melons', one: 'watermelon', many: 'watermelons', name: 'Watermelons', pay: 1.2, hop: 0.7, ball: true,
     note: 'They roll, and they only fall once.',
     tip: 'Watermelons roll. Slow down before the bend, not in it.',
     count: (n, load) => Math.round(n * 0.9 * load), size: [0.3, 0.37], mass: 62, grip: [0.7, 0.7], roll: 5,
@@ -28,7 +27,7 @@ export const CARGO = [
     over: 'It is mostly juice now.',
   },
   {
-    id: 'goats', one: 'goat', many: 'goats', name: 'Goats', pay: 1.35, open: 3, hop: 1.1, upright: true,
+    id: 'goats', one: 'goat', many: 'goats', name: 'Goats', pay: 1.35, hop: 1.1, upright: true,
     note: 'They jump when you honk. Parachutes included.',
     tip: 'Goats get restless when you hurry, and they jump when you honk.',
     count: (n, load) => Math.round(n * 0.38 * load), size: [0.2, 0.4, 0.37], gap: [0.24, 0.05, 0.16], mass: 95, grip: [0.6, 0.35],
@@ -37,20 +36,20 @@ export const CARGO = [
     over: 'All goats are fine. They packed parachutes.',
   },
   {
-    id: 'sofas', one: 'sofa', many: 'sofas', name: 'Sofas', pay: 1.5, open: 4, hop: 0.7,
+    id: 'sofas', one: 'sofa', many: 'sofas', name: 'Sofas', pay: 1.5, hop: 0.7,
     note: 'Piled high, and they slide for miles.',
     tip: 'Nothing holds the top row of sofas. Take the bumps gently.',
-    count: (n, load) => Math.round(10 * load), size: [0.92, 0.42, 0.42], gap: [0, 0.02, 0.07], mass: 300, grip: [0.6, 0.7],
+    count: (n, load) => Math.round(10 * load), size: [0.92, 0.42, 0.42], gap: [0, 0.02, 0.02], mass: 300, grip: [0.6, 0.7], // close enough for five in a short bed: a third layer never stays on
     deck: 0.76, // the straw lifts the upper row clear of the side boards
     gone: 'Sofa on the loose', spree: ['Living room!', 'The road is now fully furnished'],
     oops: ['It is overtaking you', 'It had the remote in it', 'Free seating with a view', 'That one was a sofa bed'],
     over: 'At least everyone had somewhere to sit.',
   },
   {
-    id: 'piano', one: 'piano', many: 'pianos', name: 'Grand piano', pay: 2.8, pair: 0.75, open: 5, hop: 1.05,
+    id: 'piano', one: 'piano', many: 'pianos', name: 'Grand piano', pay: 2.8, pair: 0.75, hop: 1.05,
     note: 'All or nothing. Please do not drop it.',
     tip: 'The piano is on wheels. Smooth on the wheel, soft on the brakes.',
-    count: (n, load) => Math.ceil(load), size: [0.74, 0.5, 0.86], gap: [0, 0, 0.3], mass: 620, grip: [0.13, 0.13], // it is on castors
+    count: (n, load) => Math.ceil(load), size: [0.74, 0.5, 0.86], gap: [0, 0, 0.3], mass: 620, grip: [0.2, 0.2], // it is on castors, but must hold on the steepest climb (0.185)
     deck: 0.05, // it rides on straw bales, this far below the top of the side boards
     gone: 'Piano down', spree: ['Encore!', 'That was both of them'],
     oops: ['In B flat. Very flat', 'It ended on a low note', 'The concert is cancelled', 'That was the loud pedal'],

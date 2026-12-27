@@ -10,16 +10,11 @@ One folder each: `BRIEF.md` (what was asked for), `build_truck.py` and `paint.py
 5. `-P ../eye.py -- <absolute path of this folder> <id>` must print EYE PASS: nothing is in front of the cab camera. `-P ../tip.py` with the same arguments must list only `Chassis`: the bed clears the cab when it tips.
 6. The Workshop picture comes from `assets-src/menu/render.py` (`truck_<id>`), then `python tools/pack_menu.py`.
 
-## The two in `fleet/`
+## The twelve-wheeler and the dumper
 
-The twelve-wheeler and dumper share one builder: `fleet/build.py` makes the chassis, bed, wheels and doors from `specs.json`, `fleet/bodies.py` holds the fronts, and `fleet/paint.py` paints the signs. (It also made the first versions of the
-three-wheeler, Rocket, six-by-six and electric. Those four now have their own `build_truck.py`, so do not run it for them.) From this folder:
+These two share `kit.py` (meshes, tyres, export, pictures) and `kit_paint.py` (brushes, dials, lettering). Each folder's `build_truck.py` and `paint.py` hold only that truck's own shapes and signs.
 
-1. Paint: `python fleet/paint.py <id>`
-2. Build: `blender -b -t 4 --factory-startup --python-exit-code 1 -P fleet/build.py -- <id> model`. In place of `model`, `draft front34 rear34` or `render front34` takes pictures.
-3. Check, pack and take the picture as in steps 3 to 6 above.
-
-`remodel/` holds the briefs for remodelling these two.
+`remodel/brief.py` wrote the briefs. `fleet/` is the old builder that made the first, simpler versions of the six newest trucks. Nothing in the game comes from it now.
 
 ## The trailers
 

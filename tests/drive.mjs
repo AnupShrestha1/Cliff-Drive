@@ -1,7 +1,7 @@
-// node tests/drive.mjs [levelIndex|all] : lets the bot drive a road and prints what happened
+// node tests/drive.mjs [levelIndex|all] : lets the bot drive a road and prints what happened. JOB=1 sends out what the game does: the road's own load, on a trailer if it says so
 import { createRequire } from 'node:module';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { LEVELS } from '../src/levels.js';
+import { LEVELS, jobOn } from '../src/levels.js';
 import { Sim } from '../src/sim/world.js';
 import { Bot } from '../src/sim/bot.js';
 await RAPIER.init();
@@ -9,7 +9,8 @@ const arg = process.argv[2] ?? 'all', pace = +(process.argv[3] ?? 1);
 const list = arg === 'all' ? LEVELS : [LEVELS[+arg]];
 for (const level of list) {
   const t0 = performance.now();
-  const sim = new Sim(RAPIER, { level, truck: process.env.TRUCK, trailer: !!process.env.TRAILER, cargo: process.env.CARGO });
+  const job = process.env.JOB ? jobOn(level, process.env.TRUCK) : { truck: process.env.TRUCK, tow: !!process.env.TRAILER, cargo: process.env.CARGO };
+  const sim = new Sim(RAPIER, { level, truck: job.truck, trailer: job.tow, cargo: job.cargo });
   const t1 = performance.now();
   const bot = new Bot(sim, { pace });
   const log = [];

@@ -20,9 +20,9 @@ Ten roads: a stranded bus to squeeze past, slabs that crack under the wheels, go
 
 Endless, and the last three roads (Rockfall Gully, Snow Line and Danger Pass), also have long climbs and descents, hairpins, rock that hangs over the road, fords and loose stones, and this is where the cab switches earn their place. The foot brake heats up on a long hill and fades: hold the truck with the exhaust brake (V) and low range (G) instead. Low range also gets you up, the diff lock (T) helps on loose stones, and a ford pushes the truck towards the edge while it cools the brakes. Fog closes in on Plank Bridge, Snow Line, Danger Pass and most Endless roads.
 
-Boulders are only the first load. As roads open you are trusted with watermelons, which roll and burst; goats, which jump when you honk and bail out under parachutes; sofas, piled above the sides; and a grand piano, which pays the most and is all or nothing.
+Every road is one job, with its load already chosen: boulders on Quarry Road and Rockfall Gully; watermelons, which roll and burst, on The Squeeze and Broken Shelf; goats, which jump when you honk and bail out under parachutes, on Goat Bend and Snow Line; sofas, piled above the sides, on Red Mud and Night Shift; and a grand piano, which pays the most and is all or nothing, on Plank Bridge and Danger Pass.
 
-In the workshop the Hauler, the cab-over and the Long-nose can each swap its tipping bed for a jointed trailer. A trailer carries 25 to 40 per cent more boulders, cuts the corner on every bend, and tips sideways: pull up along the log and pour the load over the edge.
+Red Mud, Broken Shelf and Snow Line are trailer jobs. The Hauler, the cab-over and the Long-nose pull one themselves; if you drive anything else, a truck is lent to you for the trip. A trailer carries 25 to 40 per cent more, cuts the corner on every bend, and tips sideways: pull up along the log and pour the load over the edge.
 
 ## Controls
 
@@ -37,6 +37,7 @@ In the workshop the Hauler, the cab-over and the Long-nose can each swap its tip
 | Automatic or manual gears | U | A / M button |
 | Higher / lower gear (manual) | K J | arrow buttons |
 | Back to the last milestone (not on Endless) | R twice (once if the truck is stuck or empty) | pause menu |
+| Look round in the cabin | drag with the mouse | drag on the road |
 | Both mirrors, pause | M, P | pause menu and button |
 | Cab switches: engine, lights, hazard, wipers | I, L, B, N | switch panel |
 | Cab switches: parking brake, exhaust brake, low range, diff lock | X, V, G, T | switch panel |
@@ -45,7 +46,7 @@ A gamepad works too: the D-pad flicks lights, parking brake, exhaust brake and l
 
 ## Developer mode
 
-Add `?dev` to the address (https://anupshrestha1.com.np/Cliff-Drive/?dev, or http://localhost:5188/?dev) and every road, load, truck, trailer, paint and part is unlocked, with $999,999 to spend. It has a save of its own, so your real progress stays as it was; "Leave dev mode" in the menu goes back to it.
+Add `?dev` to the address (https://anupshrestha1.com.np/Cliff-Drive/?dev, or http://localhost:5188/?dev) and every road, truck, paint and part is unlocked, with $999,999 to spend. It has a save of its own, so your real progress stays as it was; "Leave dev mode" in the menu goes back to it.
 
 ## Running it
 
@@ -67,6 +68,8 @@ npm run test:parked  # a parked truck must not shed its heap
 node tests/load.mjs 3 1.5  # how much of the load survives one road (0 to 9) at a given pace
 npm run test:cargo  # every load must start full and stay put while parked
 bash tests/loads.sh drive   # the watermelons, goats, sofas and piano on all ten roads (or: yard)
+node tests/jobs.mjs         # every road's load suits every truck
+bash tests/jobs.sh tipper   # every road and dump yard with the load it has in the game
 node tests/again.mjs tipper  # a retry must be quick and start with the right load
 node tests/pull.mjs 9 tipper # how much falls off just by pulling away gently (road, truck)
 npm run test:trucks # the same ten roads in each of the older trucks, with and without their trailers
@@ -81,7 +84,8 @@ JOBS=6 bash tests/trucks.sh trike rocket army twelve electric dumper # and in th
 - `src/view/` draws it with Three.js. `src/ui.js` is the menus and dials, styled by `src/menu.css` (between drives) and `src/style.css` (while driving); `src/signs.js` holds one hazard sign per road. `src/audio.js` makes every sound in code.
 - `src/sim/endless.js` is the road without an end: it is laid in legs of 100 m, and any stretch can be worked out again from the road's number alone. `src/sim/planner.js` picks each leg's hazards by fixed rules of fairness. `src/sim/world.js` keeps ground and hazards only near the truck, `src/view/endlessterrain.js` draws it in sections, and what it pays is in `src/save.js`.
 - `src/sim/shape.js` has the long hills and the hairpins, for hand-made roads and Endless alike.
-- `src/levels.js` lists the ten roads. `src/sim/trucks.js` lists the trucks and their trailers: size, weight, axles, price.
+- `src/view/cabview.js` is the driver's view: the camera sits inside the truck's own cab, with live dials, wipers, rain on the glass, door mirrors and the goat. Where they go is in `src/view/cabs.json`, which `node tools/measure_cabs.mjs` measures from the truck models. Run it again after changing a truck; with `--check` it only says whether the file is up to date.
+- `src/levels.js` lists the ten roads, and what each one carries (`cargo`, and `tow` for a trailer). `src/sim/trucks.js` lists the trucks and their trailers: size, weight, axles, price.
 - `src/sim/cargo.js` lists the loads: pay, weight, grip, how they stack and what is said when one falls. `src/view/cargoview.js` draws them, and their splats, parachutes and splinters. The models and pictures come from `assets-src/cargo/`.
 - `assets-src/` holds the Blender models and the Python scripts that build them; `tools/make_textures.py` paints the rock, dirt and grass.
 - `assets-src/controls/` makes the pedals, switches, horn, mirror housing and dial (`BRIEF.md` says what each should be). `tools/pack_controls.py` packs the pictures into `public/ui/`, so any of them can be repainted under the same file name.
