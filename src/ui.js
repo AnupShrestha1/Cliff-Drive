@@ -1,7 +1,7 @@
 import { boardOf } from './dash.js';
 import { LEVELS, ENDLESS } from './levels.js';
 import { LEG } from './sim/endless.js';
-import { save, store, cash, price, worth, due, UPGRADES, coatOf, hitched, loaded } from './save.js';
+import { DEV, save, store, cash, price, worth, due, UPGRADES, coatOf, hitched, loaded } from './save.js';
 import { PAINTS } from './view/truckview.js';
 import { TRUCKS, truckById } from './sim/trucks.js';
 import { CARGO, cargoById, fullLoad } from './sim/cargo.js';
@@ -244,7 +244,7 @@ export class UI {
     const end = sel === LEVELS.length, l = end ? ENDLESS : LEVELS[sel], shut = end ? save.open < 2 : sel >= save.open, t = truckById(save.truck), c = cargoById(loaded()), haul = fullLoad(l, c.id, (hitched(t.id) ? t.trailer : t).load ?? 1), fresh = this.name !== 'home', at = this.screen.querySelector('.film')?.scrollLeft;
     new Image().src = photo(l.id); // for the curtain, should they drive it
     this.show('home', `<div class="home ${fresh ? 'enter' : ''}"><img class="logo" src="${art('logo')}" alt="Cliff Drive">
-      <div class="purse">${bank()}${this.touching && canFill() ? `<button class="knob" data-do="fill" aria-label="Full screen" aria-pressed="${filled()}">${I.full}</button>` : ''}<button class="knob" data-do="sound" aria-label="Sound" title="Sound">${this.speaker()}</button></div>
+      <div class="purse">${DEV ? '<button class="word" data-do="undev" title="Everything is unlocked. Press to go back to your own game.">Leave dev mode</button>' : ''}${bank()}${this.touching && canFill() ? `<button class="knob" data-do="fill" aria-label="Full screen" aria-pressed="${filled()}">${I.full}</button>` : ''}<button class="knob" data-do="sound" aria-label="Sound" title="Sound">${this.speaker()}</button></div>
       <div class="about"><h2 class="big">${l.name}</h2><p class="facts">${shut ? `<span class="fact">${pic('lock')}Finish ${LEVELS[save.open - 1].name}</span>` : end ? `${save.far ? `<span class="fact pay">Best ${metres(save.far)}</span>` : ''}<span class="fact">${haul} ${haul === 1 ? c.one : c.many}</span><span class="fact">One life</span>` : `<span class="fact pay" aria-label="Pays up to">${pic('money')}${cash(worth(l, haul, haul, c.id))}</span><span class="fact">${haul} ${haul === 1 ? c.one : c.many}</span>`}</p>
         <div class="loads" role="group" aria-label="What to carry">${CARGO.map((q) => { const shut = q.open > save.open; return `<button class="${q.id === c.id ? 'on' : ''} ${shut ? 'shut' : ''}" data-do="cargo" data-arg="${q.id}" aria-pressed="${q.id === c.id}" title="${q.name}: ${q.note}" aria-label="${q.name}. ${shut ? 'Locked until ' + LEVELS[q.open - 1].name + ' is open' : q.note}">${pic(q.id)}${shut ? `<img class="bolt" src="${art('lock')}" alt="">` : ''}</button>`; }).join('')}</div></div>
       <div class="act"><button class="word" data-do="shop">${pic('part_tyres')}Workshop</button><button class="go" data-do="drive" data-first ${shut ? 'hidden' : ''}>Drive</button></div>

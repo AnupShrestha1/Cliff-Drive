@@ -43,6 +43,10 @@ In the workshop the Hauler, the cab-over and the Long-nose can each swap its tip
 
 A gamepad works too: the D-pad flicks lights, parking brake, exhaust brake and low range. Press the right stick for manual gears; the shoulder buttons then change gear, and tip the bed once you are in the yard.
 
+## Developer mode
+
+Add `?dev` to the address (https://anupshrestha1.com.np/Cliff-Drive/?dev, or http://localhost:5188/?dev) and every road, load, truck, trailer, paint and part is unlocked, with $999,999 to spend. It has a save of its own, so your real progress stays as it was; "Leave dev mode" in the menu goes back to it.
+
 ## Running it
 
 ```

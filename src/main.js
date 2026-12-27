@@ -12,15 +12,17 @@ import { VIEWS } from './view/cameras.js';
 import { Sim, DT } from './sim/world.js';
 import { LEVELS, ENDLESS } from './levels.js';
 import { endlessLevel, LEG } from './sim/endless.js';
-import { truckById } from './sim/trucks.js';
+import { TRUCKS, truckById } from './sim/trucks.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { UI } from './ui.js';
 import { Dash } from './dash.js';
 import { SWITCHES, freshSwitches, wire } from './switches.js';
 import { Platform } from './platform.js';
-import { save, store, payout, worth, due, cash, coatOf, hitched, loaded, UPGRADES } from './save.js';
+import { DEV, save, store, unlock, payout, worth, due, cash, coatOf, hitched, loaded, UPGRADES } from './save.js';
 import { cargoById } from './sim/cargo.js';
+
+if (DEV) unlock({ roads: LEVELS.length, trucks: TRUCKS, paints: PAINTS });
 
 const canvas = document.getElementById('view');
 const input = new Input(), audio = new Audio(), ui = new UI(input, act);
@@ -195,6 +197,7 @@ function act(what, arg) {
     if (c.open > save.open) return ui.toast(`${c.name}: not yet`, `Nobody trusts you with that until you have opened ${LEVELS[c.open - 1].name}.`);
     save.cargo = c.id; store(); refit(); audio.cargo(c.id, 0.7); ui.home(pick);
   } else if (what === 'drive') { if (pick === LAST ? save.open > 1 : pick < save.open) { fillOnce(); travel(pick, begin); } }
+  else if (what === 'undev') { const u = new URL(location.href); u.searchParams.delete('dev'); location.replace(u); }
   else if (what === 'tray') ui.tray();
   else if (what === 'fill') fill(!filled());
   else if (what === 'next') { pick = index + 1; travel(pick, begin); }
@@ -448,4 +451,4 @@ document.addEventListener('visibilitychange', () => { audio.hold(document.hidden
 // handles for the automatic play-test
 if (import.meta.env.DEV) window.__game = { get sim() { return sim; }, get view() { return view; }, get mode() { return mode; }, get stage() { return stage; }, get busy() { return busy; }, act, step, save, input, ui, audio, store, get sw() { return sw; } };
 
-boot().catch((e) => { console.error(e); document.getElementById('curtain-tip').textContent = 'This browser could not start the game. It needs WebGL 2.'; });
+boot().catch((e) => { console.error(e); document.getElementById('curtain-tip').textContent = e?.missing ? 'Part of the game did not download. Check your connection and reload the page.' : 'This browser could not start the game. It needs WebGL 2.'; });

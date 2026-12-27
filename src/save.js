@@ -1,5 +1,7 @@
 import { cargoById, fullLoad } from './sim/cargo.js';
-const KEY = 'khatra-ghat-1';
+/** Developer mode: open the game with ?dev after its address. Everything is unlocked, on a save of its own, so real progress is never touched. Not in builds for a game portal. */
+export const DEV = typeof location !== 'undefined' && !import.meta.env?.VITE_PLATFORM && new URLSearchParams(location.search).has('dev');
+const KEY = DEV ? 'khatra-ghat-dev' : 'khatra-ghat-1';
 const fresh = () => ({ money: 0, stars: {}, best: {}, open: 1, up: { engine: 0, brakes: 0, tyres: 0, springs: 0, sides: 0 }, paint: 0, paints: [0], truck: 'tipper', trucks: ['tipper'], trailers: [], hitch: {}, coats: {}, cargo: 'stones', sound: true, music: true, mirror: true, view: 'chase', manual: false, seen: {}, falls: 0, trips: 0, far: 0, laid: 1 }); // far: the best run on the endless road, in metres; laid: which laying of the roads the best times are from
 export const save = fresh();
 try {
@@ -8,6 +10,13 @@ try {
   if (s && !s.laid) save.best = { ...save.best, nala: undefined, snow: undefined, khatra: undefined }; // these three grew hills and hairpins: the old times were over shorter roads
 } catch { /* private browsing: play on without saving */ }
 export function store() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* same */ } }
+/** Opens every road and load, and hands over every truck, trailer, paint and part, with money to spare. */
+export function unlock({ roads, trucks, paints }) {
+  save.open = roads; save.money = Math.max(save.money, 999999); save.trips = Math.max(save.trips, 1);
+  save.trucks = trucks.map((t) => t.id); save.trailers = trucks.filter((t) => t.trailer).map((t) => t.id); save.paints = paints.map((_, i) => i);
+  for (const u of UPGRADES) save.up[u.id] = u.cost.length;
+  store();
+}
 export function wipe() { Object.assign(save, fresh()); store(); }
 /** Each truck keeps its own colour; tins of paint, once bought, work on all of them. */
 export const coatOf = (id) => save.coats[id] ?? (id === 'tipper' ? save.paint : 0);
