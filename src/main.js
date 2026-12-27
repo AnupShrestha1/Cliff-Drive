@@ -12,15 +12,17 @@ import { VIEWS } from './view/cameras.js';
 import { Sim, DT } from './sim/world.js';
 import { LEVELS, ENDLESS } from './levels.js';
 import { endlessLevel, LEG } from './sim/endless.js';
-import { truckById } from './sim/trucks.js';
+import { TRUCKS, truckById } from './sim/trucks.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { UI } from './ui.js';
 import { Dash } from './dash.js';
 import { SWITCHES, freshSwitches, wire } from './switches.js';
 import { Platform } from './platform.js';
-import { save, store, payout, worth, due, cash, coatOf, hitched, loaded, UPGRADES } from './save.js';
+import { DEV, save, store, unlock, payout, worth, due, cash, coatOf, hitched, loaded, UPGRADES } from './save.js';
 import { cargoById } from './sim/cargo.js';
+
+if (DEV) unlock({ roads: LEVELS.length, trucks: TRUCKS, paints: PAINTS });
 
 const canvas = document.getElementById('view');
 const input = new Input(), audio = new Audio(), ui = new UI(input, act);
@@ -195,6 +197,7 @@ function act(what, arg) {
     if (c.open > save.open) return ui.toast(`${c.name}: not yet`, `Nobody trusts you with that until you have opened ${LEVELS[c.open - 1].name}.`);
     save.cargo = c.id; store(); refit(); audio.cargo(c.id, 0.7); ui.home(pick);
   } else if (what === 'drive') { if (pick === LAST ? save.open > 1 : pick < save.open) { fillOnce(); travel(pick, begin); } }
+  else if (what === 'undev') { const u = new URL(location.href); u.searchParams.delete('dev'); location.replace(u); }
   else if (what === 'tray') ui.tray();
   else if (what === 'fill') fill(!filled());
   else if (what === 'next') { pick = index + 1; travel(pick, begin); }
