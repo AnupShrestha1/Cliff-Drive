@@ -14,6 +14,7 @@ import { LEVELS, ENDLESS } from './levels.js';
 import { endlessLevel, LEG } from './sim/endless.js';
 import { TRUCKS, truckById } from './sim/trucks.js';
 import { Input } from './input.js';
+import { bluntFingers } from './touch.js';
 import { Audio } from './audio.js';
 import { UI } from './ui.js';
 import { Dash } from './dash.js';
@@ -397,6 +398,7 @@ function loop(now) {
   if (PHONE && now - last < 10) return; // a 120 Hz screen: every other picture is plenty, and the phone stays cool
   const ms = now - last, dt = Math.min(0.05, Math.max(0, ms / 1000));
   last = now;
+  if (stage.w !== innerWidth || stage.h !== innerHeight) stage.resize(); // looked at every frame: a phone coming back from another app may change its mind about its size without saying so
   if (busy || !sim) return;
   step(dt);
   if (stage.watch(ms)) view.low = stage.quality === 0;
@@ -439,13 +441,14 @@ let grab = null;
 canvas.addEventListener('pointerdown', (e) => { audio.wake(); if (mode === 'fallen' && !asked()) act('yes'); grab = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener('pointermove', (e) => { if (!grab || grab.id !== e.pointerId || !view) return; view.rig.drag(e.clientX - grab.x, e.clientY - grab.y); grab.x = e.clientX; grab.y = e.clientY; });
 for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, () => (grab = null));
+bluntFingers();
 addEventListener('pointerdown', () => audio.wake(), true);
 addEventListener('pointerup', fillOnce, { capture: true, once: true }); // sideways from the very first tap, menus included
-addEventListener('keydown', () => audio.wake(), true);
-addEventListener('resize', () => stage?.resize());
+for (const n of ['touchend', 'click', 'keydown']) addEventListener(n, () => audio.wake(), true); // an iPhone lets sound start when the finger lifts, not when it lands
 const upright = matchMedia('(orientation: portrait) and (pointer: coarse)'); // the "turn your phone" screen is up
 upright.addEventListener('change', () => { if (upright.matches && mode === 'drive') act('pause'); });
 addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('pageshow', () => { if (!document.hidden) audio.hold(false); });
 document.addEventListener('visibilitychange', () => { audio.hold(document.hidden); if (document.hidden && mode === 'drive' && !window.__test) act('pause'); });
 
 // handles for the automatic play-test

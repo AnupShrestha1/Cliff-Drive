@@ -16,18 +16,18 @@
  * words come just under it, the hands' controls stay in the two bottom corners.
  */
 @media (max-height: 470px) {
-  .touching { --wheel: clamp(132px, 38vmin, 164px); --row: calc(var(--top) + 46px); --from: calc(var(--pad) + 190px); --upto: calc(var(--pad) + 226px); } /* the strip's free middle: between the load and the buttons */
+  .touching { --wheel: clamp(132px, 38vmin, 164px); --row: calc(var(--top) + 46px); --from: calc(var(--pad) + 218px); --upto: calc(var(--pad) + 226px); } /* the strip's free middle: between the load and the buttons */
   .touching .knob { width: 46px; height: 46px; } .touching .knob svg { width: 21px; height: 21px; }
   .touching #hud .right { gap: 8px; }
   .touching #count { height: 40px; font-size: 25px; } .touching #count .pic { width: 28px; height: 25px; }
 
-  /* the switches take the place of the progress line while they are out */
+  /* the switches take the place of the load and the progress line while they are out */
   .touching #tray { display: grid; }
   .tray #tray { background-image: var(--rocker-on); color: var(--ink); }
-  .touching #panel { top: calc(var(--top) - 3px); left: var(--from); right: var(--upto); translate: none; z-index: 3; grid-template-columns: repeat(8, minmax(0, 58px)); justify-content: center; gap: 2px; opacity: 0; visibility: hidden; transform: translateY(-10px); transition: opacity .16s, transform .16s, visibility 0s .16s; }
+  .touching #panel { top: calc(var(--top) - 3px); left: var(--pad); right: var(--upto); translate: none; z-index: 3; grid-template-columns: repeat(8, minmax(0, 58px)); justify-content: center; gap: 2px; opacity: 0; visibility: hidden; transform: translateY(-10px); transition: opacity .16s, transform .16s, visibility 0s .16s; }
   .tray #panel { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
   .touching .sw { height: 53px; padding-top: 8px; filter: none; } .touching .sw .tag- { font-size: 11.5px; }
-  .tray #way, .tray #trek { visibility: hidden; }
+  .tray #count, .tray #way, .tray #trek { visibility: hidden; }
 
   /* advice and news: slim, high up, against the sky */
   .touching #hint, .incab.touching #hint, .touching:has(#t-tip:not([hidden])) #hint { top: var(--row); bottom: auto; width: max-content; max-width: calc(100vw - 2 * var(--pad) - 190px); font-size: 16px; line-height: 1.1; padding: 5px 13px 6px; border: 0; border-radius: 8px; background: rgba(20, 24, 27, .74); filter: none; }
@@ -39,25 +39,24 @@
   .touching #trek { left: calc((100vw + var(--from) - var(--upto)) / 2); display: grid; grid-template-columns: auto auto; align-content: center; height: 48px; padding-block: 0; font-size: 20px; line-height: .9; gap: 0 14px; }
   .touching #trek > * { order: 0; } .touching #trek small { font-size: 13px; line-height: 1; } .touching #trek small:empty { display: inline; } .touching #trek em, .touching #trek small:last-child { justify-self: end; } .touching #trek[hidden] { display: none; }
 
-  /* the hands: smaller, and seen through until touched. The place a finger may land is larger than the picture */
+  /* the hands: smaller, and seen through until touched. The place a finger may land is larger than the picture: see touch.js */
   #t-go { width: 78px; height: 124px; } #t-stop { right: calc(var(--pad) + 86px); width: 98px; height: 98px; }
   #t-horn { right: calc(var(--pad) + 94px); bottom: calc(var(--bot) + 104px); width: 84px; height: 46px; }
-  #t-go::after, #t-stop::after, #t-horn::after { content: ''; position: absolute; inset: -4px; }
   .touching #shift, .incab.touching #shift { right: calc(var(--pad) + 194px); bottom: var(--bot); gap: 8px; } .touching #shift .knob { width: 62px; height: 56px; }
   .touching:has(#t-tip:not([hidden])) #shift { bottom: calc(var(--bot) + 85px); grid-auto-flow: column; } /* in the yard the tip buttons stand there */
   #t-tip { right: calc(var(--pad) + 194px); } #t-tip button { width: 68px; height: 77px; }
   #t-wheel, #t-go, #t-stop, #t-horn { opacity: .72; transition: opacity .15s; } #t-wheel:active, #touch .down, .incab #t-wheel, .incab #t-go, .incab #t-stop, .incab #t-horn { opacity: 1; }
 
-  /* the speed sits in the hub of the steering wheel, in the cab as well: there the board is too low to read */
-  .touching #dial, .touching #dial.l, .touching #dial.r { display: block; z-index: 1; width: 66px; height: 66px; right: auto; top: auto; left: calc(var(--pad) + 2px + var(--wheel) / 2 - 33px); bottom: calc(var(--bot) + var(--wheel) / 2 - 33px); }
+  /* the speed sits in the hub of the steering wheel; in the cab the board shows it */
+  .touching #dial, .touching #dial.l, .touching #dial.r { z-index: 1; width: 66px; height: 66px; right: auto; top: auto; left: calc(var(--pad) + 2px + var(--wheel) / 2 - 33px); bottom: calc(var(--bot) + var(--wheel) / 2 - 33px); }
   .touching #hud { z-index: 1; } /* over the wheel */
   .touching #dial text { display: none; } .touching #dial #gear { display: block; font-size: 38px; transform: translateY(12px); }
 }
 @media (max-height: 470px) and (max-width: 760px) {
   .touching #way { display: none; }
-  .tray #count { visibility: hidden; } .touching #panel { left: var(--pad); } /* too narrow for both: the switches cover the load as well */
   .touching #trek { grid-template-columns: auto; } .touching #trek em, .touching #trek small:nth-of-type(1) { display: none; } /* room for one column: how far, and how far to the next */
 }
+@media (max-height: 470px) and (max-width: 600px) { .touching #count { font-size: 20px; } .touching { --from: calc(var(--pad) + 176px); } .touching #trek { font-size: 17px; } .touching #trek small { font-size: 11.5px; } }
 /* a tablet has room for everything, just not for small buttons */
 @media (min-height: 471px) { .touching .knob { width: max(48px, 48 * var(--u)); height: max(48px, 48 * var(--u)); } }
 

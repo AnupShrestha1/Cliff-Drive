@@ -25,6 +25,7 @@ svg { display: block; }
 #dash { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
 #dash .cowl, #dash .cowl > * { position: absolute; }
 #dash .face, #dash svg { inset: 0; width: 100%; height: 100%; }
+#dash .more { transform: scaleX(-1); left: calc(1px - 100%); } #dash .more + .more { left: calc(100% - 1px); }
 #dash .wheel { aspect-ratio: 1; will-change: transform; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .5)); }
 #dash .goat { width: 5%; } #dash .bare { visibility: hidden; }
 #dash .goat img { display: block; width: 100%; }

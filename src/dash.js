@@ -29,15 +29,14 @@ export const boardOf = (id) => (LAYOUT[id] ? id : { rocket: 'hauler', twelve: 'e
 export class Dash {
   constructor(el) {
     this.el = el;
-    el.innerHTML = '<canvas class="glass"></canvas><i class="arm"></i><i class="arm"></i><div class="cowl"><div class="goat"><img class="gb" alt=""><img class="gh" alt=""></div><img class="face" alt=""><svg font-family="Barlow Condensed" font-weight="600" text-anchor="middle" fill="#f3f5f6"></svg><img class="wheel" alt=""></div>';
+    el.innerHTML = '<canvas class="glass"></canvas><i class="arm"></i><i class="arm"></i><div class="cowl"><div class="goat"><img class="gb" alt=""><img class="gh" alt=""></div><img class="face" alt=""><img class="face more" alt=""><img class="face more" alt=""><svg font-family="Barlow Condensed" font-weight="600" text-anchor="middle" fill="#f3f5f6"></svg><img class="wheel" alt=""></div>';
     const q = (s) => el.querySelector(s);
-    this.board = q('.cowl'); this.img = q('.face'); this.svg = q('svg'); this.wheel = q('.wheel'); this.toy = q('.goat'); this.goat = q('.gh');
+    this.board = q('.cowl'); this.faces = el.querySelectorAll('.face'); this.svg = q('svg'); this.wheel = q('.wheel'); this.toy = q('.goat'); this.goat = q('.gh');
     this.nod = { x: 0, v: 0, y: 0, w: 0 };
     this.hop = { y: 0, v: 0 };
     this.glass = q('.glass'); this.ink = this.glass.getContext('2d'); this.arms = [...el.querySelectorAll('.arm')];
     this.drops = []; this.sweep = 0; this.swing = 0; this.paintDrops();
     this.was = null;
-    addEventListener('resize', () => (this.size = null));
   }
 
   /** What one drop, and one snowflake, look like on glass. */
@@ -55,10 +54,10 @@ export class Dash {
     if (this.id === id) return;
     this.id = id;
     const b = boardOf(id), L = (this.L = LAYOUT[b]);
-    this.img.src = url('dash_' + b);
+    for (const f of this.faces) f.src = url('dash_' + b); // the picture, and its mirror image at either end where it is narrower than the screen
     this.wheel.src = url('wheel_' + b);
     this.board.classList.add('bare'); // no needles in mid-air while the picture is on its way
-    Promise.allSettled([this.img.decode(), this.wheel.decode()]).then(() => { if (this.id === id) this.board.classList.remove('bare'); });
+    Promise.allSettled([this.faces[0].decode(), this.wheel.decode()]).then(() => { if (this.id === id) this.board.classList.remove('bare'); });
     this.el.querySelector('.gb').src = url('goat_body'); this.goat.src = url('goat_head');
     this.svg.setAttribute('viewBox', `0 0 ${L.w} ${L.h}`);
     const r = L.bigR;
@@ -76,9 +75,10 @@ export class Dash {
 
   place() {
     const L = this.L, W = innerWidth, H = innerHeight, tall = H > W;
-    const w = Math.max(W, H * (tall ? 0.95 : 1.55)), k = w / L.w;
-    const thumb = H < 471 && document.body.classList.contains('touching'); // a phone: the board lies low, and the steering wheel on the glass shows the speed
-    const up = Math.min(H * (thumb ? 0.31 : 0.44), (L.bigL[1] + L.bigL[2] * 0.76 - L.top) * k); // enough to see every needle all the way round
+    const thumb = H < 471 && !tall && document.body.classList.contains('touching'); // a phone: the board is drawn smaller, so that it lies low and still shows its dials whole, between the wheel and the pedals
+    const whole = L.bigL[1] + L.bigL[2] * 1.12 - L.top;
+    const w = thumb ? L.w * Math.min((H * 0.38) / whole, (W - 340) / 980) : Math.max(W, H * (tall ? 0.95 : 1.55)), k = w / L.w;
+    const up = thumb ? whole * k : Math.min(H * 0.44, (L.bigL[1] + L.bigL[2] * 0.76 - L.top) * k); // enough to see every needle all the way round
     document.body.style.setProperty('--board', Math.round(up) + 'px');
     Object.assign(this.board.style, { width: w + 'px', height: L.h * k + 'px', left: (W - w) / 2 + 'px', top: H - up - L.top * k + 'px' });
     this.glassH = Math.round(H - up + 30);
@@ -86,10 +86,8 @@ export class Dash {
     const size = (L.bigR[0] - L.bigL[0] + L.bigL[2] * 2) * k * 1.46; // you read the dials through the wheel, as in a real cab
     Object.assign(this.wheel.style, { width: size + 'px', left: w / 2 - size / 2 + 'px', top: (L.top - 8) * k + 'px' });
     // the goat stands on the mountain side, clear of the mirror
-    const l = this.side > 0;
-    Object.assign(this.toy.style, { width: thumb ? '3.6%' : '', left: thumb ? (l ? '23%' : '71%') : l ? '18%' : '77%', // on a phone smaller, and between the road and the thumbs
-      bottom: (L.h - L.sit[l ? 0 : 1] - 9) * k + 'px' });
-    this.size = 1;
+    const l = this.side > 0 || thumb, grip = document.getElementById('t-wheel'); // on a phone smaller, and always beside the steering wheel: there is no room by the pedals
+    Object.assign(this.toy.style, { width: thumb ? '30px' : '', left: thumb ? grip.offsetLeft + grip.offsetWidth + 10 - (W - w) / 2 + 'px' : l ? '18%' : '77%', bottom: (L.h - L.sit[l ? 0 : 1] - 9) * k + 'px' });
   }
 
   /** Rain (or snow) settles on the glass; the wipers push it off again. */
@@ -124,7 +122,8 @@ export class Dash {
     const t = sim.truck;
     this.dress(t.spec.id);
     if (this.side !== sim.track.side) { this.side = sim.track.side; this.size = null; }
-    if (!this.size) this.place();
+    const size = innerWidth + 'x' + innerHeight + document.body.classList.contains('touching');
+    if (this.size !== size) { this.place(); this.size = size; }
     this.el.classList.toggle('night', !!night);
     const go = (k, f, rate = 9) => { const n = this.n[k]; n.v += (clamp(f, 0, 1.03) - n.v) * Math.min(1, dt * rate); const a = Math.round(A0 + n.v * SWEEP); if (a !== n.a) n.el.setAttribute('transform', `rotate(${(n.a = a)} ${n.d[0]} ${n.d[1]})`); };
     go('speed', (Math.abs(t.speed) * 3.6) / 40); go('rpm', t.dead ? 0 : t.rpm / 3000);

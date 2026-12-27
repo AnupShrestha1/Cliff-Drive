@@ -14,15 +14,39 @@ export class Audio {
 
   /** Browsers allow sound only after a touch or key press. */
   wake() {
+    if (this.held) return;
+    if (this.deaf) { // it came back from the background but never started again: throw it away and make a new one
+      const old = this.ctx;
+      this.ctx = this.horn = null; this.deaf = this.back = false;
+      this.tickAt = this.swishAt = this.beepAt = this.lastStone = this.splatAt = this.whooshAt = 0; // its clock starts from nought
+      Promise.resolve(old.close()).catch(() => {});
+    }
     if (!this.ctx) {
       const C = window.AudioContext || window.webkitAudioContext;
       if (!C) return;
       this.ctx = new C();
       this.build();
     }
-    if (this.ctx.state === 'suspended' && !this.held) this.ctx.resume();
+    this.resume();
+    if (this.back) this.listen();
   }
-  hold(on) { this.held = on; if (this.ctx) on ? this.ctx.suspend() : this.ctx.resume(); }
+  /** Anything but 'running' wants a push: an iPhone calls it 'interrupted' after a call or a trip to another app. */
+  resume() { if (this.ctx.state !== 'running') Promise.resolve(this.ctx.resume()).catch(() => {}); }
+  /** Some phones say 'running' and play nothing. The clock gives them away: if it stands still, the next touch starts afresh. */
+  listen() {
+    const { ctx } = this, t = ctx.currentTime;
+    clearTimeout(this.ear);
+    this.ear = setTimeout(() => { if (this.held || ctx !== this.ctx) return; const ok = ctx.state === 'running' && ctx.currentTime > t; this.back = !ok; this.deaf = !ok; }, 500);
+  }
+  hold(on) {
+    if (!!this.held === on) return;
+    this.held = on;
+    if (!this.ctx) return;
+    clearTimeout(this.ear);
+    if (on) return void Promise.resolve(this.ctx.suspend()).catch(() => {});
+    this.back = true; // a phone may refuse until it is touched: see wake
+    this.resume();
+  }
   set(sound, music) {
     this.sound = sound; this.music = music;
     if (!this.ctx) return;

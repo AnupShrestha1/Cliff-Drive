@@ -1,6 +1,7 @@
 /* Everything between drives. The menus are built from pictures of real things (public/ui, made in assets-src/menu):
    chrome-rimmed enamel for what you press, the truck's own parts for what you buy, photographs for where you go. Words only where a picture will not do. */
-#screen { --m: clamp(.66px, var(--fit), 1.6px); --u: var(--m); position: fixed; inset: 0; z-index: 10; pointer-events: none; font-size: calc(20 * var(--m)); }
+/* one design pixel of the menus. On a phone they stop shrinking at .66px to stay readable, unless the window is too short for that (a browser that keeps its bars): then they must shrink on, or run into each other */
+#screen { --m: clamp(.47px, max(var(--fit), min(.66px, 100vh / 590)), 1.6px); --u: var(--m); position: fixed; inset: 0; z-index: 10; pointer-events: none; font-size: calc(20 * var(--m)); }
 #screen > * { pointer-events: auto; }
 /* lettering that stands on a picture: white with a thick dark body under it */
 .big { font: 800 calc(56 * var(--m))/.95 var(--en); color: #fff; margin: 0; -webkit-text-stroke: calc(9 * var(--m)) #15100d; paint-order: stroke fill; filter: drop-shadow(0 calc(4 * var(--m)) 0 #15100d); }
