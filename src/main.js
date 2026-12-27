@@ -423,7 +423,7 @@ function step(dt) {
     }
   }
   const live = mode === 'drive', cabin = view.rig.view === 'cabin' && !view.rig.show, s = view.rig.view;
-  const boxes = ui.mirrorBoxes(live && save.mirror && (s === 'chase' || s === 'cabin') && !sim.atYard, sim.track.side);
+  const boxes = ui.mirrorBoxes(live && save.mirror && (s === 'chase' || s === 'far' || s === 'cabin') && !sim.atYard, sim.track.side);
   dash.update(cabin && (live || mode === 'pause' || mode === 'done'), mode === 'pause' ? 0 : dt, sim, view.theme.night, { fall: view.theme.snow ? 0.8 : sim.level.rain || 0, snow: view.theme.snow, wipers: sw.wipers });
   if (live) view.lights = sw.lights;
   document.body.classList.toggle('incab', cabin && live);

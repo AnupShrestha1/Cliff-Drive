@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, smooth } from '../sim/noise.js';
 
-export const VIEWS = ['chase', 'cabin', 'wheel', 'cliff'];
+export const VIEWS = ['chase', 'far', 'cabin', 'wheel', 'cliff'];
 const v = () => new THREE.Vector3();
 const _f = v(), _r = v(), _u = v(), _t = v(), _w = v();
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -81,13 +81,18 @@ export class CameraRig {
       cam.up.set(0, 1, 0);
       fov = 48;
     } else {
-      // chase: hangs back, looks a little over the edge, rises when there is a load to tip
+      // chase: hangs back, looks a little over the edge, rises when there is a load to tip. far: the same from almost twice as far back
       if (tr) _f.add(_t.set(0, 0, 1).applyQuaternion(tr.root.quaternion)).normalize();
       const want = Math.atan2(_f.x, _f.z);
       let d = want - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
       this.yaw = this.fresh ? want : this.yaw + d * ease(2.6, dt);
       const yard = smooth(track.yard0 - 6, track.yard0 + 6, p.z), a = this.yaw + this.orbit.x + Math.PI;
-      const dist = (10.4 + yard * 2 + truck.spec.front - 3.95 + (tr ? 4.6 : 0)) * wide, high = 4.5 + (tr ? 1.3 : 0) + yard * 2.6 + this.orbit.y * 7 + (portrait ? 1.6 : 0);
+      const far = this.view === 'far', near = (10.4 + yard * 2 + truck.spec.front - 3.95 + (tr ? 4.6 : 0)) * wide;
+      let dist = near, high = 4.5 + (tr ? 1.3 : 0) + yard * 2.6 + this.orbit.y * 7 + (portrait ? 1.6 : 0);
+      if (far) {
+        const more = 0.8 * this.sight(track, p, a, near, near * 1.8); // comes in closer where a bend would put the mountain in between
+        dist += near * more; high += 3.6 * more;
+      }
       _t.set(p.x + Math.sin(a) * dist, p.y + high, p.z + Math.cos(a) * dist);
       const clampZ = clamp(_t.z, -20, track.length + 20), room = track.halfWall(clampZ) - 0.35, u = track.uAt(_t.x, clampZ);
       if (u > room && yard < 0.5) _t.x = track.roadPoint(room, clampZ, _w).x; // the mountain is in the way
@@ -104,6 +109,15 @@ export class CameraRig {
     this.fov += (fov - this.fov) * (k || ease(5, dt));
     this.fresh = false;
     this.finish(dt);
+  }
+
+  /** How much of the way from `near` to `most` metres back, 0 to 1, the truck can still be seen past the mountain. */
+  sight(track, p, a, near, most) {
+    for (let d = near * 0.5; d <= most; d += 0.8) {
+      const z = clamp(p.z + Math.cos(a) * d, -20, track.length + 20);
+      if (track.inYard(z) < 0.5 && track.uAt(p.x + Math.sin(a) * d, z) > track.halfWall(z) + 0.2) return clamp((d - 0.8 - near) / (most - near), 0, 1);
+    }
+    return 1;
   }
 
   /** A fall is watched from the cliff: first from where it left the road, then from further down. */

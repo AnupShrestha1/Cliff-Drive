@@ -33,7 +33,7 @@ In the workshop the Hauler, the cab-over and the Long-nose can each swap its tip
 | Handbrake | Space | |
 | Tip the bed up / down | E Q | TIP UP / DOWN (in the yard) |
 | Horn | H | horn button |
-| Camera (chase, cabin, wheel, cliff) | C | camera button |
+| Camera (chase, far, cabin, wheel, cliff) | C | camera button |
 | Automatic or manual gears | U | A / M button |
 | Higher / lower gear (manual) | K J | arrow buttons |
 | Back to the last milestone (not on Endless) | R twice (once if the truck is stuck or empty) | pause menu |
