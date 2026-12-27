@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <link rel="preload" as="fetch" href="./assets/rapier_wasm3d_bg-C6GCbKVJ.wasm" crossorigin>
+
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>Cliff Drive: Mountain Tipper</title>
@@ -12,8 +14,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Cliff Drive">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <script type="module" crossorigin src="./assets/index-BBXh8dXV.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-BTUAo8U_.css">
+  <script type="module" crossorigin src="./assets/index-Ck_kkpau.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DOrHlV5V.css">
 </head>
 <body class="booting">
 <canvas id="view" aria-label="The road"></canvas>
@@ -22,6 +24,8 @@
 <div id="hud" hidden></div>
 <div id="touch" hidden></div>
 <div id="toast" aria-live="polite"></div>
+<div id="teach" aria-live="polite" hidden></div>
+<div id="blink"></div>
 <div id="screen"></div>
 <div id="turn" role="alert"><svg viewBox="0 0 120 120" aria-hidden="true"><g><rect x="37" y="18" width="46" height="84" rx="8" fill="none" stroke="#f3f5f6" stroke-width="6"/><path d="M54 91h12" stroke="#ffc629" stroke-width="5" stroke-linecap="round"/></g></svg><b>Turn your phone sideways</b><p>The truck does not fit this way up.</p><button id="turn-it" class="go" hidden>Turn it for me</button><small>Nothing happens? Switch off the rotation lock in your phone's quick settings.</small></div>
 <div id="curtain"><img id="curtain-logo" src="./ui/logo.webp" alt="Cliff Drive"><div class="gate"><i id="curtain-sign"></i><p id="curtain-name" class="big">Loading up</p><p id="curtain-tip">60 boulders. By hand.</p><div class="load"><i id="bar"></i></div></div></div>
