@@ -7,14 +7,19 @@ One folder each: `BRIEF.md` (what was asked for), `build_truck.py` and `paint.py
 3. Check it against the physics: `blender -b -t 4 --factory-startup --python-exit-code 1 -P ../check.py -- <id>` must print PASS.
 4. From the project root, `node tools/pack_truck.mjs assets-src/trucks/<id>/truck.glb public/models/<id>.glb` writes the smaller copy the game loads.
 
-## The six in `fleet/`
+5. `-P ../eye.py -- <absolute path of this folder> <id>` must print EYE PASS: nothing is in front of the cab camera. `-P ../tip.py` with the same arguments must list only `Chassis`: the bed clears the cab when it tips.
+6. The Workshop picture comes from `assets-src/menu/render.py` (`truck_<id>`), then `python tools/pack_menu.py`.
 
-The three-wheeler, Rocket, six-by-six, twelve-wheeler, electric and dumper share one builder: `fleet/build.py` makes the chassis, bed, wheels and doors from `specs.json`, `fleet/bodies.py` holds the six fronts, and `fleet/paint.py` paints the signs. From this folder:
+## The two in `fleet/`
+
+The twelve-wheeler and dumper share one builder: `fleet/build.py` makes the chassis, bed, wheels and doors from `specs.json`, `fleet/bodies.py` holds the fronts, and `fleet/paint.py` paints the signs. (It also made the first versions of the
+three-wheeler, Rocket, six-by-six and electric. Those four now have their own `build_truck.py`, so do not run it for them.) From this folder:
 
 1. Paint: `python fleet/paint.py <id>`
 2. Build: `blender -b -t 4 --factory-startup --python-exit-code 1 -P fleet/build.py -- <id> model`. In place of `model`, `draft front34 rear34` or `render front34` takes pictures.
-3. Check and pack as in steps 3 and 4 above.
-4. The Workshop picture comes from `assets-src/menu/render.py` (`truck_<id>`), then `python tools/pack_menu.py`.
+3. Check, pack and take the picture as in steps 3 to 6 above.
+
+`remodel/` holds the briefs for remodelling these two.
 
 ## The trailers
 

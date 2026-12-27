@@ -1,5 +1,5 @@
 import { Vector3, Quaternion, Matrix4 } from 'three';
-import { clamp } from './noise.js';
+import { clamp, smooth } from './noise.js';
 import { TRUCKS, COUPLING } from './trucks.js';
 
 /*
@@ -7,6 +7,7 @@ import { TRUCKS, COUPLING } from './trucks.js';
  * Local axes: +Z forward, +Y up, +X the truck's left. Origin on the ground, as in the Blender models.
  */
 const GEARS = [39, 24.5, 15.5, 10.2, 7.2], REVERSE = 34;
+const HEAT = 2.4e6, COOL = 60; // what brakes the size of the first truck's can soak up before they smoke, in joules, and the seconds they take to lose two thirds of it
 const RAY_TOP = 1.3, BUMP = 0.17, DROOP = 0.14;
 
 const v = () => new Vector3();
@@ -47,6 +48,8 @@ export class Truck {
     this.speed = 0;
     this.damage = 0;
     this.gate = 0; // tailgate swing, radians
+    this.heat = 0; // of the brakes: 1 is smoking
+    this.wading = 0; // in deep water, 0 to 1
     this.makeColliders();
   }
 
@@ -144,7 +147,20 @@ export class Truck {
     return peak * clamp(1.05 - ((rpm - 1500) / 1700) ** 2, 0.3, 1) * (rpm > 2550 ? 0 : 1);
   }
 
-  /** input: { throttle 0..1, brake 0..1, steer -1..1 (+ = left), hand, off, retard, low, lock } ; env.mu(z) gives grip. */
+  /** The driver's own gear change, one up (1) or one down (-1). Says what stopped it, or nothing if it went in. */
+  change(d) {
+    if (this.gear < 0) return 'reverse';
+    const to = this.gear + d;
+    if (to < 1 || to > GEARS.length) return 'end';
+    if (d > 0 && this.low && to > 2) return 'low';
+    if (d < 0 && this.revs(to) > 2600) return 'fast'; // the engine would be spun to pieces
+    this.gear = to; this.shift = this.spec.electric ? 0.1 : d > 0 ? 0.42 : 0.3; this.shifted = this.spec.electric ? 0 : 1;
+    return '';
+  }
+  /** How fast the engine would turn in this gear, going by the road. */
+  revs(gear) { return (Math.abs(this.speed) / this.R0) * GEARS[gear - 1] * (this.low ? 1.8 : 1) * (this.spec.final ?? 1) * 60 / (2 * Math.PI); }
+
+  /** input: { throttle 0..1, brake 0..1, steer -1..1 (+ = left), hand, off, retard, low, lock, manual } ; env.mu(z) gives grip. */
   step(input, dt, env) {
     this.sync();
     this.measure(dt);
@@ -168,14 +184,14 @@ export class Truck {
     const idle = throttle < 0.05 && brake < 0.05;
     const hold = this.held = idle && (av < (this.held ? 2 : 0.6) || this.tilt > 0.03 || input.tip > 0); // a bump from a falling boulder must not set it rolling again
     if (hold) brake = this.tilt > 0.03 ? 1 : 0.6; // holds itself on a hill and while tipping
-    else if (idle && this.gear < 0 && v0 < 0) brake = Math.min(1, (this.spec.king ? 0.6 : 0.35) * Math.max(1, this.spec.power * (this.spec.load ?? 1), 0.95 / this.spec.brake)); // let go in reverse and it stops, even with the slope pulling it back
+    else if (idle && this.gear < 0 && v0 < 0) brake = Math.min(1, (this.spec.king ? 0.6 : 0.35) * Math.max(1, this.spec.power * (this.spec.load ?? 1), 0.95 / this.spec.brake) + Math.max(0, this.rise - 0.05) * 6); // let go in reverse and it stops, even with the slope pulling it back: the steeper, the harder
     if (input.stop && !(this.gear > 0 && throttle > 0)) { brake = 1; throttle = 0; } // back wheels at the edge of the dump
     this.braking = brake > 0.1 && !(idle && av < 0.6);
     this.throttle = throttle;
 
     // gearbox
     const range = (input.low ? 1.8 : 1) * (this.spec.final ?? 1), RW = this.R0, watts = this.spec.electric;
-    this.off = !!input.off; this.lock = !!input.lock;
+    this.off = !!input.off; this.lock = !!input.lock; this.low = !!input.low;
     let w = 0, n = 0;
     for (const q of this.wheels) if (q.drive && q.on) { w += q.omega; n++; }
     w = n ? w / n : 0;
@@ -183,7 +199,10 @@ export class Truck {
       // go by the road: a wheel spinning in mud must not make the box shift up and lose its pull
       const r = (Math.min(Math.abs(w), av / RW + 1.5) * GEARS[this.gear - 1] * range * 60) / (2 * Math.PI);
       this.shift = Math.max(0, this.shift - dt);
-      if (this.shift === 0) {
+      if (input.manual) { // the driver changes gear; all it does by itself is find first again when it comes to a stop
+        if (av > 1) this.rolled = true;
+        else if (av < 0.3 && this.rolled && throttle < 0.05) { this.rolled = false; this.gear = 1; }
+      } else if (this.shift === 0) {
         if (r > 2150 && this.gear < (input.low ? 2 : GEARS.length) && throttle > 0.05) { this.gear++; this.shift = watts ? 0.1 : 0.42; this.shifted = watts ? 0 : 1; }
         else if (r < (input.retard && throttle < 0.05 ? 1420 : 1050) && this.gear > 1) { this.gear--; this.shift = watts ? 0.1 : 0.3; this.shifted = watts ? 0 : 1; }
       }
@@ -194,6 +213,13 @@ export class Truck {
     const target = input.off ? 0 : Math.max(free, 650 + throttle * (av < 1.2 ? 750 : 0));
     this.rpm += (target - this.rpm) * Math.min(1, dt * 7);
     let T = throttle * this.engineTorque(this.rpm) * ratio * 0.88;
+    this.advice = 0; // which way a driver changing gear by hand ought to go
+    if (input.manual && this.gear > 0 && throttle > 0.3) {
+      const r = this.revs(this.gear);
+      if (r > 2150 && this.gear < (input.low ? 2 : GEARS.length)) this.advice = 1;
+      else if (r < 900 && this.gear > 1) this.advice = -1;
+      if (this.gear > 1 && !watts) T *= clamp(r / 650, 0.5, 1); // too high a gear: it labours
+    }
     if (this.shift > 0.12) T *= 0.15;
     if (this.gear < 0 && v0 < -3.2) T = 0;
     if (throttle < 0.05 && av > 0.8) T = -Math.sign(w) * (input.off ? 40 : (input.retard ? 520 : 150) * (watts ? 1.7 : 1)) * Math.abs(ratio) * clamp(this.rpm / 1500, 0.4, 1.6); // engine braking
@@ -205,6 +231,11 @@ export class Truck {
 
     this.roll(dt, env, { perWheel, brakeT, handT, brake, w, n });
   }
+
+  /** How steeply its nose points up: 0.2 on a hill of 20%. */
+  get rise() { const q = this.quat; return 2 * (q.y * q.z - q.w * q.x); }
+  /** What is left of the brakes: all of it until they are hot, then less and less. */
+  get fade() { return 1 - 0.7 * smooth(0.55, 1, this.heat); }
 
   measure(dt) {
     // The solver spreads forces over sub-steps, so the speed it reports for a truck at rest is not zero.
@@ -222,9 +253,10 @@ export class Truck {
   /** Springs and tyres: what the ground does to every wheel, and what the wheels do to the body. */
   roll(dt, env, { perWheel, brakeT, handT, brake, w, n }) {
     const { body, world, R, R0: RW } = this, I = 95 * (RW / 0.52) ** 2;
+    if (Math.abs(this.speed) > 0.5) brakeT *= this.fade; // even hot brakes hold a truck that has stopped
     _up.set(0, 1, 0).applyQuaternion(this.quat);
     _down.copy(_up).negate();
-    let grounded = 0, slipMax = 0;
+    let grounded = 0, slipMax = 0, work = 0;
     const kUp = 1 + 0.09 * this.up.springs, cUp = 1 + 0.28 * this.up.springs;
     for (const q of this.wheels) {
       if (!q.on) { q.contact = false; q.load = 0; continue; }
@@ -311,7 +343,9 @@ export class Truck {
         q.omega = clamp(q.omega, -28, 28);
       }
       q.spin += q.omega * dt;
+      if (q.contact) work += brakeT * (q.steer ? 0.8 : 1) * Math.abs(q.omega) * dt;
     }
+    this.heat = Math.min(1.2, this.heat + work / (HEAT * (this.spec.mass / 9000) * this.spec.brake * (1 + 0.15 * this.up.brakes))) * Math.exp((-dt / COOL) * (1 + 9 * this.wading));
     if (this.lock && n) { // one solid axle: every driven wheel turns at the same speed, so none can spin away on its own
       let all = 0;
       for (const q of this.wheels) if (q.drive && q.on) all += q.omega / n;

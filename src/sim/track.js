@@ -1,4 +1,5 @@
 import { rng, noise1, noise2, noise3, fbm2, ridged3, clamp, smooth, plateau, lerp } from './noise.js';
+import { Heights, roundTurn, turnZones, reach, inTurn } from './shape.js';
 
 /*
  * The road is a ledge on a mountainside. Everything is a function of z (distance along the job) and
@@ -16,6 +17,9 @@ const WALL = [ // out, up beyond the mountain-side edge
   [0, 0], [0.3, -0.06], [0.55, 0.25], [0.8, 1.0], [1.1, 2.1], [1.6, 3.6], [2.2, 5.6], [3.1, 8.2], [4.4, 11.6], [6.2, 16],
   [8.8, 22], [12.5, 29], [17.5, 37], [25, 47], [36, 60], [52, 76], [76, 95], [110, 112], [150, 122],
 ];
+const HANG = { // an overhang: [out from the road's edge, up] for the rows of the wall that change; the second list is measured from the middle of the road
+  wall: { 3: [0.5, 1.5], 4: [0.75, 3.2], 5: [0.95, 5] }, lip: { 6: [-1.5, 6.2], 7: [-1.9, 8], 8: [-0.6, 11.4] },
+};
 export const ROAD_COLS = 17;
 export const VEHICLES = { // half sizes: width, height, length
   tipper: [1.25, 1.35, 3.9], bus: [1.25, 1.5, 4.6], tanker: [1.22, 1.4, 4.1], auto: [0.68, 0.85, 1.35], jeep: [0.86, 0.9, 2.0],
@@ -42,14 +46,15 @@ function solveBend(base, b) {
   return x;
 }
 
-/** Follows `base`, but stiffens (`bend`) wherever the line turns tighter than minR, until nothing is more than `enough` times too tight. 40 tries at most. */
+/** Follows `base`, but stiffens (`bend`) wherever the line turns tighter than minR (a number, or one for each metre), until nothing is more than `enough` times too tight. 40 tries at most. */
 export function easeLine(base, bend, minR, enough) {
+  const least = typeof minR === 'number' ? () => minR : (i) => minR[i];
   let x = base;
   for (let pass = 0; pass < 40; pass++) {
     x = solveBend(base, bend);
     let worst = 0;
     for (let i = 1; i < base.length - 1; i++) {
-      const m = (x[i + 1] - x[i - 1]) / 2, k = Math.abs(x[i + 1] - 2 * x[i] + x[i - 1]) / Math.pow(1 + m * m, 1.5) * minR;
+      const m = (x[i + 1] - x[i - 1]) / 2, k = Math.abs(x[i + 1] - 2 * x[i] + x[i - 1]) / Math.pow(1 + m * m, 1.5) * least(i);
       if (k > 1) { bend[i] *= 1 + (k - 1) * 3; worst = Math.max(worst, k); }
     }
     if (worst < enough) break;
@@ -72,7 +77,8 @@ export class Track {
     this.waves = (def.bends || [[16, 120], [5, 47]]).map(([a, l]) => ({ a, k: (Math.PI * 2) / l, p: r() * Math.PI * 2 }));
     this.hills = (def.hills || [[3, 150], [1, 60]]).map(([a, l]) => ({ a, k: (Math.PI * 2) / l, p: r() * Math.PI * 2 }));
     this.grade = def.grade || 0;
-    this.zones = def.zones || [];
+    this.turns = def.turns || []; // hairpins, see shape.js
+    this.zones = [...(def.zones || []), ...this.turns.flatMap(turnZones)];
     this.yard0 = L - YARD;
     this.lay(hazards, r);
   }
@@ -82,6 +88,11 @@ export class Track {
     const { def, length: L } = this;
     this.layLine(def.minRadius ?? 12.5);
     this.tame(def.maxGrade ?? 0.13);
+    if (def.ramps) { // long hills go on top of the gentle ones, once those are settled
+      const h = new Heights(-200, (z) => this.waveY(z), (z) => this.slope(clamp(z, -20, L + 20)));
+      h.extend(L + 200, def.ramps);
+      this.heights = h; this.datum = h.at(L / 2);
+    }
     this.fits = hazards.filter((h) => h.type === 'parked').map((h) => this.fitFor(h));
     this.potholes = this.dig(r, Math.round(((L - 60) / 100) * (def.potholes ?? 6)), 26, L - 80);
   }
@@ -128,7 +139,14 @@ export class Track {
     return x;
   }
 
-  baseX(z) { return this.rawX(z) * this.env(z); }
+  baseX(z) {
+    const t = this.turnNear(z), line = (q) => this.rawX(q) * this.env(q);
+    return t ? roundTurn(t, this.side, z, line) : line(z);
+  }
+  /** The hairpin that z belongs to, if any. */
+  turnNear(z) { for (const t of this.turns) if (Math.abs(z - t.z) < reach(t)) return t; return null; }
+  /** How tight the line may turn at z, and how hard it may be pulled off the drawn one: a hairpin is meant to be what it is. */
+  limits(z, minR) { const t = this.turnNear(z); return t && inTurn(t, z) ? [t.r * 0.94, 0.15] : [minR, 3]; }
   /**
    * The centre line, solved once per metre. It follows the designed curve, but bridges come out dead straight and
    * only the bends too tight for a tipper get eased. (Least squares on position and bending, a banded solve.)
@@ -136,6 +154,7 @@ export class Track {
   layLine(minR) {
     const n = this.length + 61, o = 30, base = new Float64Array(n), bend = new Float64Array(n).fill(3);
     for (let i = 0; i < n; i++) base[i] = this.baseX(i - o);
+    if (this.turns.length) { const at = minR; minR = new Float64Array(n); for (let i = 0; i < n; i++) [minR[i], bend[i]] = this.limits(i - o, at); }
     for (const q of this.zones) if (q.type === 'bridge') for (let i = Math.floor(q.z - 10 + o); i <= q.z + q.len + 6 + o; i++) bend[i] = 3e5;
     this.line = easeLine(base, bend, minR, 1.03);
   }
@@ -152,7 +171,9 @@ export class Track {
     return (b - a) / 2 / Math.pow(1 + m * m, 1.5);
   }
 
-  hy(z) {
+  hy(z) { return this.heights ? this.heights.at(z) : this.waveY(z); }
+  /** The gentle hills that every road has. */
+  waveY(z) {
     let y = this.grade * z;
     const e = smooth(START_PAD - 4, START_PAD + 70, z) * (1 - smooth(this.yard0 - 75, this.yard0 - 4, z));
     for (const w of this.hills) y += w.a * (Math.sin(w.k * z + w.p) - Math.sin(w.p)) * e;
@@ -199,7 +220,15 @@ export class Track {
   bank(z) { // + means the road tips outwards, towards the drop
     return (0.018 + this.zoneSum('bank', z, 9) * 0.1) * (1 - this.inYard(z));
   }
-  wet(z) { return clamp(this.zoneSum('stream', z, 2) + this.zoneSum('mud', z, 4), 0, 1); }
+  wet(z) { return clamp(this.water(z, 2) + this.zoneSum('mud', z, 4), 0, 1); }
+  /** Running water over the road: a stream, or a ford, which is wide and deep. */
+  water(z, fade) { return this.zoneSum('stream', z, fade) + this.zoneSum('ford', z, fade); }
+  /** How deep the water stands on the road, in metres. */
+  waterDepth(z) { return 0.5 * this.zoneSum('ford', z, 4); }
+  /** How far the rock reaches out over the road, 0 to 1. */
+  hang(z) { return this.zoneSum('overhang', z, 5); }
+  /** How thick the fog is, 0 to 1. */
+  fogAt(z) { let k = 0; for (const q of this.def.fog || []) k = Math.max(k, plateau(q.z, q.z + q.len, 35, z)); return k; }
 
   /**
    * Road height for a point u metres to the side. Where the road runs diagonally, "sideways" at a fixed z is also a step
@@ -223,6 +252,8 @@ export class Track {
     if (mud > 0) y += mud * (-0.09 * rut + 0.07 * noise2(u * 0.9, z * 0.6, this.seed + 23) - 0.04);
     const stream = this.zoneSum('stream', z, 3);
     if (stream > 0) y -= stream * (0.2 + 0.07 * noise2(u * 1.1, z * 1.1, this.seed + 24));
+    const ford = this.zoneSum('ford', z, 4);
+    if (ford > 0) y -= ford * (0.62 + 0.05 * noise2(u * 0.9, z * 0.9, this.seed + 28));
     // old landslides spill over the mountain side of the road and tip you outwards
     const slide = this.zoneSum('slide', z, 5);
     if (slide > 0) {
@@ -269,6 +300,7 @@ export class Track {
     o += near * (rock * (3.2 + 14 * far) + cracks * 1.5);
     y += near * noise3(z * 0.2, i * 0.9, 2.2, this.seed + 46) * (0.5 + 4 * far);
     o += this.gap(z) * near * -4;
+    if (this.heights) y -= smooth(25, 97, d0) * Math.max(0, this.hy(z) - this.datum); // from high up it is further down to the water
     if (i === 0) { o = -0.3; y -= 0.05; } // tuck under the road sheet so no crack shows
     const s = this.slope(z), k = lerp(Math.sqrt(1 + s * s), 1, smooth(6, 50, o));
     out.x = this.cx(z) - this.side * (e + (i ? Math.max(o, 0.12) : o)) * k;
@@ -289,7 +321,9 @@ export class Track {
     o -= near * (rock * (2.4 + 13 * far) + cracks * 1.2);
     y += near * noise3(z * 0.21, i * 0.9, 6.2, this.seed + 66) * (0.35 + 4 * far);
     if (i < 6) o = Math.max(o, 0.25 * i); // never lean over the wheels
-    o += this.gap(z) * (4 + 5 * smooth(0, 14, d0)) + this.zoneSum('stream', z, 3) * 1.6 * smooth(0.4, 6, d0);
+    o += this.gap(z) * (4 + 5 * smooth(0, 14, d0)) + this.water(z, 3) * 1.6 * smooth(0.4, 6, d0);
+    const hang = i > 2 && i < 9 ? this.hang(z) : 0;
+    if (hang > 0) { const [a, b] = HANG.wall[i] || HANG.lip[i], out = HANG.wall[i] ? a : a - w; o = lerp(o, out - cracks * 0.7, hang); y = lerp(y, base + b + rock * 0.4, hang); }
     if (i === 0) { o = -0.3; y -= 0.05; }
     const s = this.slope(z), k = lerp(Math.sqrt(1 + s * s), 1, smooth(6, 50, o));
     out.x = this.cx(z) + this.side * (w + o) * k;

@@ -31,6 +31,7 @@ for (let seed = 1; seed <= 40; seed++) {
     assert.equal(leg.milestone, n ? z0 : null, at);
     if (n === 0) { assert.equal(fs.length, 0, 'the first leg is clear road'); continue; }
     assert(fs.length >= 1 && fs.length <= 2, `${at}: ${fs.length} things`);
+    if (leg.piece?.type === 'hairpin') { if (n <= 5) early++; if (n >= 16) late++; assert.deepEqual([fs.length, fs[0][0], leg.hazards.length], [1, 'hairpin', 0], `${at}: a hairpin is quite enough`); within(fs[0][1], z0 + 8, z0 + 92, at); within(fs[0][2], z0 + 8, z0 + 92, at); kinds.add('hairpin'); last = 'hairpin'; continue; }
     if (n >= 1 && n <= 5) early += fs.length; if (n >= 16) late += fs.length;
     fs.forEach(([kind, a, b, q], i) => {
       const what = `${at} ${kind}`;
@@ -41,10 +42,13 @@ for (let seed = 1; seed <= 40; seed++) {
       last = kind;
       if (kind === 'mud') assert.equal(level.theme, 'monsoon'); if (kind === 'ice') assert.equal(level.theme, 'snow');
       if (kind === 'mud' || kind === 'ice') { within(q.len, 16, 28, what); for (let z = a; z <= b; z++) assert(Math.abs(track.hy(z + 0.5) - track.hy(z - 0.5)) < 0.05, `${what} on a hill`); }
+      if (kind === 'loose') { within(q.len, 18, 28, what); for (let z = a; z <= b; z++) assert(track.hy(z + 0.5) - track.hy(z - 0.5) > 0.11, `${what} where it is not steep`); }
+      if (kind === 'overhang') within(q.len, 13, 20, what);
+      if (kind === 'ford') { within(q.len, 13, 17, what); const w = leg.zones.some((o) => o.type === 'wide-drop' && o.z === q.z && o.amount === 1); assert(w, `${what} has no room beside it`); for (let z = a; z <= b; z++) assert(Math.abs(track.hy(z + 0.5) - track.hy(z - 0.5)) < 0.052, `${what} on a hill`); }
       if (kind === 'slabs') within(q.len, 7, n < 3 ? 9.5 : 16, what);
       if (kind === 'stream') assert.equal(q.len, 8);
       if (kind === 'bank') { within(q.len, 16, 28, what); within(q.amount, 0.5, 1, what); }
-      if (kind === 'slide') { within(q.len, 11, 14, what); const w = leg.zones.find((o) => o.type === 'wide-drop'); assert(w && w.len === 20 && w.amount === 0.8 && Math.abs(w.z + 10 - q.z - q.len / 2) < 0.01, `${what} has no room beside it`); }
+      if (kind === 'slide') { within(q.len, 11, 14, what); const w = leg.zones.find((o) => o.type === 'wide-drop' && o.len === 20); assert(w && w.amount === 0.8 && Math.abs(w.z + 10 - q.z - q.len / 2) < 0.01, `${what} has no room beside it`); }
       if (kind === 'rockfall') within(q.count, 5, 10, what);
       if (kind === 'goats') within(q.count, 3, 5, what);
       if (kind === 'parked') { assert(VEHICLES[q.kind]); assert(track.fitsNear(q.z).some((f) => f.z === q.z), 'the ledge is wide enough to pass it'); assert(track.halfDrop(q.z) + track.halfWall(q.z) >= VEHICLES[q.kind][0] * 2 + 3.2, `${what}: no room to pass`); }
@@ -61,12 +65,12 @@ for (let seed = 1; seed <= 40; seed++) {
   if (seed < 9) for (let n = 0; n < 30; n++) assert.deepEqual(twin.legs.get(n).zones.concat(twin.legs.get(n).hazards), track.legs.get(n).zones.concat(track.legs.get(n).hazards), 'the same number gives the same road');
 }
 assert.deepEqual(themes, new Set(['coast', 'monsoon', 'gorge', 'snow']));
-assert.deepEqual(kinds, new Set(['slabs', 'bank', 'slide', 'stream', 'mud', 'ice', 'goats', 'parked', 'rockfall', 'oncoming', 'bridge']));
+assert.deepEqual(kinds, new Set(['slabs', 'bank', 'slide', 'stream', 'mud', 'ice', 'goats', 'parked', 'rockfall', 'oncoming', 'bridge', 'overhang', 'ford', 'loose', 'hairpin']));
 early /= 40 * 5; late /= 40 * 14;
 assert(late >= early * 1.4, `the end is not harder than the start: ${early.toFixed(2)} and ${late.toFixed(2)} things in a leg`);
 assert.equal(hardness(0), 0); assert.equal(hardness(1500), 1); assert(hardness(500) > hardness(200));
 
 // where nothing with a condition fits, something else is drawn
-const all = { gradeOver: () => 1, bridgeFits: () => false, bendOver: () => 0 };
-for (let i = 0; i < 300; i++) for (const theme of ['monsoon', 'snow']) for (const [kind] of features(planLeg(20, rng(i + 1), { theme, last: null, ...all }))) assert(!['mud', 'ice', 'bridge'].includes(kind), `${kind} where it does not fit`);
+const all = { gradeOver: () => 1, climbOver: () => -1, bridgeFits: () => false, bendOver: () => 0 };
+for (let i = 0; i < 300; i++) for (const theme of ['monsoon', 'snow']) for (const [kind] of features(planLeg(20, rng(i + 1), { theme, last: null, ...all }))) assert(!['mud', 'ice', 'bridge', 'ford', 'loose'].includes(kind), `${kind} where it does not fit`);
 console.log(`PASS endless plan: 40 roads of 30 legs, ${early.toFixed(2)} then ${late.toFixed(2)} things in a leg | ${Object.entries(count).map((e) => e.join(' ')).join(', ')}`);

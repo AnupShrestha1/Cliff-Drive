@@ -49,6 +49,17 @@ const signMat = (map) => new THREE.MeshStandardMaterial({ map, roughness: 0.62, 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _s = new THREE.Vector3(1, 1, 1), _o = {};
 const UP = new THREE.Vector3(0, 1, 0);
 
+/**
+ * Where a warning that belongs at z can stand: there, or a little before, or else a little after. Not under an overhang, in water, on a bridge or
+ * a landslip, nor right in front of a milestone or another board. `boards` and `stones` are the z of each. Null if there is no such place.
+ */
+export function signSpot(track, z, boards, stones) {
+  const free = (q) => q >= 20 && !track.hang(q) && !track.gap(q) && !track.water(q, 2) && !track.zoneSum('slide', q, 4) && !stones.some((m) => m > q - 2 && m < q + 7) && !boards.some((b) => Math.abs(b - q) < 3.5);
+  for (let d = 0; d <= 30; d++) if (free(z - d)) return z - d;
+  for (let d = 1; d <= 8; d++) if (free(z + d)) return z + d;
+  return null;
+}
+
 export class Props {
   constructor(sim, theme, { low = false } = {}) {
     this.sim = sim;
@@ -62,7 +73,7 @@ export class Props {
     this.slabMat = new THREE.MeshStandardMaterial({ map: A.tex.rock, normalMap: A.tex.rock_n, color: new THREE.Color(theme.rock).lerp(new THREE.Color('#d8c9a8'), 0.4).multiplyScalar(1.12), roughness: 0.92 });
     this.stoneMat = rubbleMaterial({ rock: '#cfc6ba' });
     this.boulderMat = rubbleMaterial(theme);
-    this.slabs = []; this.decks = []; this.traffic = []; this.goats = []; this.milestones = []; this.streams = [];
+    this.slabs = []; this.decks = []; this.traffic = []; this.goats = []; this.milestones = []; this.streams = []; this.boards = [];
     const { endless } = sim.level;
     if (!endless) { this.buildSlabs(sim.slabs); this.buildBridges(sim.planks, sim.beams, sim.track.zones); }
     this.cargo = sim.cargo.id === 'stones' ? null : new CargoView(sim, this.root);
@@ -96,9 +107,10 @@ export class Props {
     of('goat').forEach((g, i) => this.addGoat(g, i, to));
     if (leg.milestone) q.own.push(this.addMilestone(leg.milestone, String(leg.milestone), to));
     if (r() < 0.75) this.addSlogan(n * LEG + 26 + r() * (LEG - 30), n * 4, to);
-    this.buildWarnings(leg.zones, leg.hazards.filter((h) => h.type === 'rockfall'), to);
+    const { piece } = leg, mist = this.fogFrom(n * LEG, n * LEG + LEG);
+    this.buildWarnings([...leg.zones, ...(piece?.grade && piece.z >= n * LEG ? [piece] : []), ...mist], leg.hazards.filter((h) => h.type === 'rockfall'), to);
     this.buildWhites(n ? n * LEG : 14, n * LEG + LEG, r, to);
-    for (const z of leg.zones) if (z.type === 'stream') { const m = buildStream(track, z, this.theme); to.add(m); q.streams.push({ m, z }); }
+    for (const z of leg.zones) if (z.type === 'stream' || z.type === 'ford') { const m = buildStream(track, z, this.theme); to.add(m); q.streams.push({ m, z }); }
     this.streams.push(...q.streams);
     to.traverse(shaded);
     this.root.add(to);
@@ -114,6 +126,7 @@ export class Props {
     this.goats = this.goats.filter((q) => !gone.has(q.g) && (q.m.parent !== this.root || this.sim.goats.includes(q.g) || !this.root.remove(q.m)));
     this.milestones = this.milestones.filter((q) => q.m.parent !== to);
     this.streams = this.streams.filter((q) => q.m.parent !== to);
+    this.boards = this.boards.filter((q) => q.to !== to);
     this.root.remove(to);
     this.free(to);
     for (const t of own) t.dispose();
@@ -122,7 +135,7 @@ export class Props {
 
   /** One of everything that may turn up on an endless road, for `LevelView` to draw once behind the curtain. */
   sample() {
-    const lists = ['slabs', 'decks', 'traffic', 'goats', 'milestones'], real = lists.map((k) => this[k]), { track, truck } = this.sim, to = new THREE.Group();
+    const lists = ['slabs', 'decks', 'traffic', 'goats', 'milestones', 'boards'], real = lists.map((k) => this[k]), { track, truck } = this.sim, to = new THREE.Group();
     for (const k of lists) this[k] = [];
     const p = truck.pos.clone(), q = new THREE.Quaternion(), z = 60, cars = Object.entries(VEHICLES).map(([model, h]) => ({ model, h, ground: p, q }));
     this.buildSlabs([{ h: [0.8, 0.12, 0.9], p, q }], to);
@@ -131,8 +144,8 @@ export class Props {
     this.addGoat({ p, dir: 0 }, 0, to);
     this.addMilestone(z, '0', to).dispose();
     for (let i = 0; i < SLOGANS.length; i++) this.addSlogan(z, i * 4, to);
-    this.buildWarnings(['slabs', 'bridge', 'slide', 'ice', 'mud', 'bank'].map((type) => ({ type, z })), [{ z }], to);
-    if (track.def.theme !== 'snow') to.add(buildStream(track, { z, len: 8 }, this.theme));
+    this.buildWarnings(['slabs', 'bridge', 'slide', 'ice', 'mud', 'bank', 'climb', 'descent', 'hairpin', 'overhang', 'ford', 'loose', 'fog'].map((type) => ({ type, z })), [{ z }], to, true);
+    to.add(buildStream(track, { z, len: 8 }, this.theme));
     to.add(new THREE.Mesh(stoneShapes()[0], this.boulderMat));
     to.traverse(shaded);
     to.traverse((o) => { o.visible = true; o.frustumCulled = false; });
@@ -263,6 +276,7 @@ export class Props {
   }
   sign(front, w, h, z, u, turn = 0, height = 2.1, to = this.root) {
     const { track } = this.sim, { p } = roadPose(track, u, z), g = new THREE.Group();
+    this.boards.push({ z, to });
     const face = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.045), [this.post, this.post, this.post, this.post, this.post, front]);
     face.position.y = height;
     g.add(face);
@@ -295,16 +309,23 @@ export class Props {
   /** A yellow board with advice nobody asked for. */
   addSlogan(z, i, to = this.root) {
     const { track } = this.sim, text = SLOGANS[(track.seed + i) % SLOGANS.length];
-    if (track.gap(z) > 0 || track.zoneSum('stream', z, 4) > 0 || track.zoneSum('slide', z, 4) > 0) return;
+    if (track.gap(z) > 0 || track.water(z, 4) > 0 || track.zoneSum('slide', z, 4) > 0 || track.hang(z) > 0) return;
     this.sign(this.face([{ t: text[0] }, { t: text[1] }], { w: 640, h: 330, seed: i / 4 + 5 }), 1.9, 0.98, z, track.halfWall(z) + 0.05, track.side * 0.5, 2.35, to);
   }
 
   /** Warning triangles before the worst of it. */
-  buildWarnings(zones, falls, to = this.root) {
-    const { track } = this.sim, warn = { slabs: 'WEAK EDGE', bridge: 'WEAK BRIDGE', slide: 'LANDSLIP', ice: 'ICE', mud: 'DEEP MUD', bank: 'ROAD TILTS' };
-    const put = (what, z, seed) => this.sign(this.face([{ t: 'खतरा', k: 1.1, c: '#c0261b' }, { t: what }], { bg: '#efe6d2', border: '#c0261b', w: 480, h: 330, seed }), 1.25, 0.86, z, track.halfWall(z) + 0.02, track.side * 0.42, 1.75, to);
+  buildWarnings(zones, falls, to = this.root, anywhere = false) {
+    const { track, level } = this.sim, stones = (z) => !level.endless ? level.milestones || [] : [Math.floor(z / LEG) * LEG, Math.ceil(z / LEG) * LEG], warn = { slabs: 'WEAK EDGE', bridge: 'WEAK BRIDGE', slide: 'LANDSLIP', ice: 'ICE', mud: 'DEEP MUD', bank: 'ROAD TILTS', climb: 'STEEP CLIMB', descent: 'STEEP DESCENT', hairpin: 'HAIRPIN', overhang: 'ROCK OVERHEAD', ford: 'DEEP WATER', loose: 'LOOSE ROAD', fog: 'FOG' };
+    const put = (what, at, seed) => { const z = anywhere ? at : signSpot(track, at, this.boards.map((q) => q.z), stones(at)); if (z !== null) this.sign(this.face([{ t: 'खतरा', k: 1.1, c: '#c0261b' }, { t: what }], { bg: '#efe6d2', border: '#c0261b', w: 480, h: 330, seed }), 1.25, 0.86, z, track.halfWall(z) + 0.02, track.side * 0.42, 1.75, to); };
     for (const q of zones) if (warn[q.type] && q.z - 12 >= 20) put(warn[q.type], q.z - 12, q.z);
     for (const f of falls) put('FALLING ROCKS', f.z - 24, 77);
+  }
+
+  /** Where fog begins between z0 and z1. */
+  fogFrom(z0, z1) {
+    const { track } = this.sim, out = [];
+    for (let z = z0; z < z1; z += 4) if (track.fogAt(z) < 0.25 && track.fogAt(z + 4) >= 0.25) out.push({ type: 'fog', z: z + 8 });
+    return out;
   }
 
   /** Whitewashed stones along the drop where the road is wide enough for anyone to have bothered. */
@@ -327,7 +348,7 @@ export class Props {
     const { track, level, falls } = this.sim, r = rng(track.seed + 400), L = track.yard0, count = Math.max(2, Math.round(L / 130));
     for (const z of level.milestones || []) this.own.push(this.addMilestone(z, String(Math.round((L - z) / 10) * 10)));
     for (let i = 0; i < count; i++) this.addSlogan(26 + ((i + 0.25 + r() * 0.4) * (L - 50)) / count, i * 4);
-    this.buildWarnings(track.zones, falls);
+    this.buildWarnings([...track.zones, ...(track.def.ramps || []).filter((q) => q.grade).map((q) => ({ ...q, type: q.grade > 0 ? 'climb' : 'descent' })), ...this.fogFrom(20, L)], falls);
     this.buildWhites(14, L - 4, r);
   }
 
@@ -474,21 +495,26 @@ function crackMaterial() {
   return new THREE.MeshBasicMaterial({ map: crackTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
 }
 
-/** White water: down the rock face, over the road, and off the edge. */
+/** White water: down the rock face, over the road, and off the edge. In a ford it stands as high as the road was before it, from one side to the other. */
 export function buildStream(track, zone, theme) {
-  const z0 = zone.z + zone.len / 2, half = Math.min(1.5, zone.len * 0.24), rows = [], p = {};
-  const row = (fn, w, lift) => { const a = fn(z0 - half * w, {}), b = fn(z0 + half * w, {}); rows.push([a, b, lift]); };
-  for (let i = 15; i >= 2; i--) row((z, o) => track.wallPoint(i, z, o), 0.55 + 0.02 * i, 0.12);
-  for (let k = 0; k <= 5; k++) row((z, o) => track.roadPoint(track.halfWall(z) - ((track.halfWall(z) + track.edge(z)) * k) / 5, z, o), 0.75 + k * 0.05, 0.05);
-  for (let i = 2; i <= 16; i++) row((z, o) => track.dropPoint(i, z, o), 0.8, 0.12);
+  const deep = zone.type === 'ford', across = deep ? 12 : 1, z0 = zone.z + zone.len / 2, half = deep ? zone.len / 2 + 2 : Math.min(1.5, zone.len * 0.24), rows = [];
+  const row = (fn, w, lift) => { const r = []; for (let k = 0; k <= across; k++) r.push(fn(z0 + half * w * ((k / across) * 2 - 1), {})); rows.push([r, lift]); };
+  const narrow = deep ? 0.55 : 1; // it comes down the rock in a narrower fall than it is wide on the road
+  for (let i = 15; i >= 2; i--) row((z, o) => track.wallPoint(i, z, o), (0.55 + 0.02 * i) * narrow, 0.12);
+  for (let k = 0; k <= 5; k++) row((z, o) => track.roadPoint(track.halfWall(z) - ((track.halfWall(z) + track.edge(z)) * k) / 5, z, o), deep ? 1 : 0.75 + k * 0.05, deep ? 0 : 0.05);
+  if (deep) for (const [r] of rows.slice(-6)) for (const q of r) q.y += track.waterDepth(q.z) + 0.02 - 0.1 * (1 - track.waterDepth(q.z) * 2);
+  for (let i = 2; i <= 16; i++) row((z, o) => track.dropPoint(i, z, o), 0.8 * narrow, 0.12);
   const pos = [], uv = [], idx = [];
   let len = 0;
-  rows.forEach(([a, b, lift], i) => {
-    if (i) len += Math.hypot(a.x - rows[i - 1][0].x, a.y - rows[i - 1][0].y, a.z - rows[i - 1][0].z);
+  rows.forEach(([r, lift], i) => {
+    const [a] = r, b = i && rows[i - 1][0][0];
+    if (i) len += Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
     const out = i < 14 || i > 19 ? -track.side * lift * 2 : 0;
-    pos.push(a.x + out, a.y + lift, a.z, b.x + out, b.y + lift, b.z);
-    uv.push(0, len, 1, len);
-    if (i) { const n = i * 2; idx.push(n - 2, n - 1, n, n - 1, n + 1, n); }
+    r.forEach((q, k) => {
+      pos.push(q.x + out, q.y + lift, q.z);
+      uv.push(k / across, len);
+      if (i && k) { const n = i * (across + 1) + k, m = n - across - 1; idx.push(m - 1, m, n - 1, m, n, n - 1); }
+    });
   });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -496,19 +522,20 @@ export function buildStream(track, zone, theme) {
   g.setIndex(idx);
   const m = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { t: { value: 0 }, lit: { value: theme.night ? 0.16 : 1 } }]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { t: { value: 0 }, lit: { value: theme.night ? 0.16 : 1 }, deep: { value: deep ? 1 : 0 }, tint: { value: new THREE.Color(theme.water[1]) } }]),
     vertexShader: `varying vec2 vUv;
     #include <fog_pars_vertex>
     void main(){ vUv = uv; vec4 mvPosition = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mvPosition;
     #include <fog_vertex>
     }`,
-    fragmentShader: `varying vec2 vUv; uniform float t, lit;
+    fragmentShader: `varying vec2 vUv; uniform float t, lit, deep; uniform vec3 tint;
     #include <fog_pars_fragment>
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.98,78.23))) * 43758.5); }
     float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
-    void main(){ float e = smoothstep(0., .22, vUv.x) * smoothstep(1., .78, vUv.x); float v = vUv.y * .42 - t * 2.6;
-      float s = n(vec2(vUv.x * 13., v)) * .6 + n(vec2(vUv.x * 29., v * 1.9)) * .4; float a = e * smoothstep(.28, .8, s + e * .22);
-      gl_FragColor = vec4(mix(vec3(.62,.74,.76), vec3(1.), s) * lit, a * .82);
+    void main(){ float w = mix(.22, .07, deep), e = smoothstep(0., w, vUv.x) * smoothstep(1., 1. - w, vUv.x); float v = vUv.y * .42 - t * 2.6;
+      float g = 1. + deep * 2.6, s = n(vec2(vUv.x * 13. * g, v)) * .6 + n(vec2(vUv.x * 29. * g, v * 1.9)) * .4; float a = e * smoothstep(.28, .8, s + e * .22);
+      a = mix(a * .82, e * (.62 + .36 * smoothstep(.45, .8, s)), deep);
+      gl_FragColor = vec4(mix(mix(vec3(.62,.74,.76), tint * .8, deep), vec3(1.), mix(s, smoothstep(.42, .95, s), deep)) * lit, a);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       #include <fog_fragment>

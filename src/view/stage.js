@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildSky } from './terrain.js';
 import { PHONE } from '../device.js';
+import { smooth } from '../sim/noise.js';
 
 // by quality, lightest first: the finest pixels we draw, the size of the shadow map, and how far from the truck shadows reach
 const TIER = PHONE ? { pixel: [1, 1.3, 1.6], shadow: [768, 1024, 1024], half: [15, 16, 18] } : { pixel: [1, 1.35, 1.75], shadow: [1024, 1536, 2048], half: [16, 20, 24] };
@@ -62,6 +63,14 @@ export class Stage {
     this.renderer.setSize(this.w, this.h, false);
     this.camera.aspect = this.w / this.h;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** How thick the fog is, 0 (none but the haze every road has) to 1 (you see some 35 m, or a little more with the headlights on). */
+  setFog(k, lights) {
+    const t = this.theme, thick = lights ? 0.04 : 0.05;
+    this.scene.fog.density = t.density * Math.pow(Math.max(1, thick / t.density), k);
+    this.sky.material.uniforms.haze.value = smooth(0.1, 0.8, k);
+    this.sun.intensity = t.sunI * (1 - 0.6 * k);
   }
 
   setTheme(t) {

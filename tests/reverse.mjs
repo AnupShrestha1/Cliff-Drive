@@ -6,7 +6,7 @@ await RAPIER.init();
 const idle = { throttle: 0, brake: 0, steer: 0, hand: false, tip: 0, horn: false };
 const only = process.argv[2];
 let bad = 0;
-for (const level of LEVELS.filter((l, i) => only === undefined || String(i) === only)) for (const z of [60, 120, 200]) {
+for (const level of LEVELS.filter((l, i) => only === undefined || String(i) === only)) for (const z of [60, 120, 200, ...(level.track.ramps || []).filter((q) => q.grade > 0).map((q) => q.z + q.len / 2 + 4)]) { // and halfway up any long climb
   const sim = new Sim(RAPIER, { level: { ...level, hazards: [] }, truck: process.env.TRUCK, trailer: !!process.env.TRAILER, startZ: z }), t = sim.truck;
   const run = (secs, input) => { for (let s = 0; s < secs; s += DT) sim.step({ ...idle, ...input }); };
   run(1.8, { brake: 1 });

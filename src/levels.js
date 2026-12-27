@@ -1,8 +1,11 @@
 /*
  * Every road is authored by hand from a handful of numbers. z is metres from the quarry.
  * hi is the name painted on the milestones out on the road; name is what the menus say.
- * zones change the ground itself; hazards are things standing or moving on it.
+ * zones change the ground itself; hazards are things standing or moving on it. ramps are long hills (grade: metres up for each metre of road),
+ * turns are hairpins (dir: 1 into a gully, -1 round a spur) and fog hangs wherever it says.
  */
+import { hairpin } from './sim/shape.js';
+
 const wide = (z, len = 14, amount = 1) => ({ type: 'wide-drop', z: z - len / 2, len, amount });
 const bay = (z, len = 16, amount = 2.4) => ({ type: 'wide-wall', z: z - len / 2, len, amount });
 
@@ -44,7 +47,7 @@ export const LEVELS = [
   {
     id: 'bridge', name: 'Plank Bridge', hi: 'लकड़ी का पुल', theme: 'monsoon', rain: 0.3, pay: 2300, par: 162, stones: 66,
     tip: 'Two logs hold the bridge up. Keep your wheels on them.',
-    track: { seed: 58, length: 460, half: 2.5, steep: 1.4, bends: [[16, 140], [2.4, 61]], hills: [[4, 180]], grade: -0.02, potholes: 8, rough: 1.15, zones: [{ type: 'bridge', z: 128, len: 12, weak: 0.3 }, { type: 'bank', z: 190, len: 26, amount: 0.8 }, bay(262, 20, 2.7), { type: 'slabs', z: 322, len: 9 }, { type: 'bridge', z: 372, len: 15, weak: 0.4 }] },
+    track: { seed: 58, length: 460, half: 2.5, steep: 1.4, bends: [[16, 140], [2.4, 61]], hills: [[4, 180]], grade: -0.02, potholes: 8, rough: 1.15, zones: [{ type: 'bridge', z: 128, len: 12, weak: 0.3 }, { type: 'bank', z: 190, len: 26, amount: 0.8 }, bay(262, 20, 2.7), { type: 'slabs', z: 322, len: 9 }, { type: 'bridge', z: 372, len: 15, weak: 0.4 }], fog: [{ z: 168, len: 130 }] },
     hazards: [{ type: 'rockfall', z: 212, count: 6 }, { type: 'oncoming', kind: 'jeep', from: 300, bay: 262, paint: 0 }],
     milestones: [104, 158, 244, 344],
   },
@@ -63,25 +66,31 @@ export const LEVELS = [
     milestones: [72, 116, 178, 236, 292, 338],
   },
   {
-    id: 'nala', name: 'Rockfall Gully', hi: 'पत्थर नाला', theme: 'gorge', pay: 3900, par: 238, stones: 70,
-    tip: 'Dust on the wall means stones are on their way. Wait, then go.',
-    track: { seed: 83, length: 520, half: 2.45, side: -1, bends: [[18, 140], [2.8, 62]], hills: [[6, 190], [1.2, 57]], grade: 0.025, potholes: 9, rough: 1.3, zones: [{ type: 'slide', z: 118, len: 14 }, wide(125, 20, 0.8), { type: 'bridge', z: 214, len: 16, weak: 0.45 }, bay(316, 20, 2.7), { type: 'stream', z: 372, len: 8 }, { type: 'slabs', z: 426, len: 9 }] },
-    hazards: [{ type: 'rockfall', z: 86, count: 6 }, { type: 'rockfall', z: 178, count: 8 }, { type: 'oncoming', kind: 'tanker', from: 354, bay: 316, paint: 0 }, { type: 'rockfall', z: 402, count: 9 }],
-    milestones: [66, 106, 194, 244, 340, 390],
+    id: 'nala', name: 'Rockfall Gully', hi: 'पत्थर नाला', theme: 'gorge', pay: 5800, par: 378, stones: 70,
+    tip: 'Dust on the wall means stones are on their way. The water pushes you to the edge.',
+    track: { seed: 83, length: 690, half: 2.45, side: -1, bends: [[18, 140], [2.8, 62]], hills: [[6, 190], [1.2, 57]], grade: 0.025, potholes: 9, rough: 1.3,
+      ramps: [{ z: 134, len: 92, grade: 0.15 }, { z: 376, len: 54, grade: 0 }, { z: 432, len: 92, grade: -0.15 }], turns: [{ z: 332, dir: 1, r: 11 }],
+      zones: [{ type: 'slide', z: 100, len: 14 }, wide(107, 20, 0.8), { type: 'loose', z: 164, len: 26 }, { type: 'bridge', z: 252, len: 16, weak: 0.45 }, { type: 'ford', z: 398, len: 14 }, wide(405, 14), bay(566, 20, 2.7), { type: 'slabs', z: 634, len: 9 }] },
+    hazards: [{ type: 'rockfall', z: 72, count: 6 }, { type: 'rockfall', z: 240, count: 8 }, { type: 'oncoming', kind: 'tanker', from: 604, bay: 566, paint: 0 }, { type: 'rockfall', z: 616, count: 9 }],
+    milestones: [60, 124, 234, 282, 384, 426, 536, 624],
   },
   {
-    id: 'snow', name: 'Snow Line', hi: 'बर्फ़ रेखा', theme: 'snow', pay: 4600, par: 198, stones: 70,
-    tip: 'Ice in the shade. Brake before it, never on it.',
-    track: { seed: 92, length: 540, half: 2.45, bends: [[17, 145], [2.6, 66]], hills: [[6, 200], [1.2, 61]], grade: 0.03, potholes: 8, rough: 1.2, zones: [{ type: 'ice', z: 88, len: 20 }, { type: 'ice', z: 206, len: 26 }, { type: 'bank', z: 214, len: 16, amount: 0.5 }, bay(300, 20, 2.7), { type: 'slabs', z: 352, len: 10 }, { type: 'bridge', z: 408, len: 14, weak: 0.4 }, { type: 'ice', z: 452, len: 18 }] },
-    hazards: [{ type: 'parked', kind: 'tipper', z: 150, paint: 2 }, { type: 'oncoming', kind: 'bus', from: 338, bay: 300, paint: 3 }, { type: 'goats', z: 384, count: 4 }],
-    milestones: [76, 130, 190, 262, 336, 438],
+    id: 'snow', name: 'Snow Line', hi: 'बर्फ़ रेखा', theme: 'snow', pay: 7300, par: 325, stones: 70,
+    tip: 'Down the long hill in low range. Hot brakes stop nothing.',
+    track: { seed: 92, length: 760, half: 2.45, bends: [[17, 145], [2.6, 66]], hills: [[6, 200], [1.2, 61]], grade: 0.03, potholes: 8, rough: 1.2,
+      ramps: [{ z: 172, len: 98, grade: 0.165 }, { z: 500, len: 108, grade: -0.165 }], turns: [{ z: 430, dir: -1, r: 10.5 }], fog: [{ z: 340, len: 190 }],
+      zones: [{ type: 'ice', z: 88, len: 20 }, { type: 'overhang', z: 284, len: 16 }, bay(326, 20, 2.7), { type: 'slabs', z: 482, len: 9 }, { type: 'ice', z: 632, len: 20 }, { type: 'bridge', z: 672, len: 14, weak: 0.4 }] },
+    hazards: [{ type: 'parked', kind: 'tipper', z: 144, paint: 2 }, { type: 'oncoming', kind: 'bus', from: 364, bay: 326, paint: 3 }, { type: 'goats', z: 662, count: 4 }],
+    milestones: [76, 124, 164, 274, 350, 380, 476, 619, 700],
   },
   {
-    id: 'khatra', name: 'Danger Pass', hi: 'खतरा घाट', theme: 'gorge', pay: 7000, par: 282, stones: 72,
+    id: 'khatra', name: 'Danger Pass', hi: 'खतरा घाट', theme: 'gorge', pay: 11800, par: 456, stones: 72,
     tip: 'Every driver here has a story about this road. Go and get yours.',
-    track: { seed: 107, length: 700, half: 2.4, side: -1, bends: [[19, 145], [3, 63]], hills: [[7, 210], [1.3, 58]], grade: 0.02, potholes: 10, rough: 1.35, zones: [{ type: 'slabs', z: 82, len: 9 }, { type: 'slide', z: 186, len: 14 }, wide(193, 20, 0.75), { type: 'bridge', z: 252, len: 17, weak: 0.5 }, bay(346, 20, 2.7), { type: 'stream', z: 396, len: 8 }, { type: 'slabs', z: 436, len: 16 }, { type: 'bank', z: 482, len: 28, amount: 1 }, { type: 'bridge', z: 602, len: 15, weak: 0.5 }] },
-    hazards: [{ type: 'parked', kind: 'bus', z: 132, paint: 1 }, { type: 'rockfall', z: 226, count: 8 }, { type: 'oncoming', kind: 'tipper', from: 384, bay: 346, paint: 3 }, { type: 'goats', z: 416, count: 5 }, { type: 'rockfall', z: 512, count: 10 }, { type: 'parked', kind: 'tanker', z: 556, paint: 2 }],
-    milestones: [70, 112, 170, 238, 290, 372, 424, 470, 536, 586, 634],
+    track: { seed: 107, length: 1040, half: 2.4, side: -1, bends: [[19, 145], [3, 63]], hills: [[7, 210], [1.3, 58]], grade: 0.02, potholes: 10, rough: 1.35,
+      ramps: [{ z: 158, len: 112, grade: 0.185 }, { z: 640, len: 122, grade: -0.185 }], turns: [{ z: 380, dir: -1, r: 10.2 }, { z: 822, dir: 1, r: 10.2 }], fog: [{ z: 330, len: 150 }, { z: 770, len: 170 }],
+      zones: [{ type: 'slabs', z: 82, len: 9 }, { type: 'loose', z: 192, len: 28 }, { type: 'bridge', z: 450, len: 17, weak: 0.5 }, bay(530, 20, 2.7), { type: 'ford', z: 584, len: 15 }, wide(591.5, 15), { type: 'overhang', z: 612, len: 18 }, { type: 'slabs', z: 908, len: 14 }, { type: 'bank', z: 930, len: 18, amount: 1 }, { type: 'bridge', z: 966, len: 15, weak: 0.5 }] },
+    hazards: [{ type: 'parked', kind: 'bus', z: 132, paint: 1 }, { type: 'rockfall', z: 288, count: 10 }, { type: 'oncoming', kind: 'tipper', from: 568, bay: 530, paint: 3 }, { type: 'goats', z: 632, count: 5 }, { type: 'parked', kind: 'tanker', z: 889, paint: 2 }],
+    milestones: [70, 130, 276, 328, 430, 496, 576, 636, 768, 872, 936, 994],
   },
 ];
 
@@ -97,7 +106,8 @@ export function prepare(level, Track) {
     for (let z = a; z <= b; z += 1) k = Math.max(k, Math.abs(t.curvature(z)));
     return k;
   };
-  const taken = level.track.zones.filter((q) => ['slabs', 'slide', 'stream', 'mud'].includes(q.type)).map((q) => ({ z: q.z + q.len / 2, half: q.len / 2 }));
+  const taken = [...level.track.zones.filter((q) => ['slabs', 'slide', 'stream', 'mud', 'ford', 'overhang', 'loose'].includes(q.type)), ...(level.track.ramps || [])].map((q) => ({ z: q.z + q.len / 2, half: q.len / 2 }));
+  for (const q of level.track.turns || []) taken.push({ z: q.z, half: hairpin(q.r).half });
   const place = (z, half, reach = 14) => {
     let best = 0, score = 1e9;
     for (let d = -reach; d <= reach; d += 1) {

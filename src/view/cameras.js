@@ -93,6 +93,8 @@ export class CameraRig {
       if (u > room && yard < 0.5) _t.x = track.roadPoint(room, clampZ, _w).x; // the mountain is in the way
       const floor = Math.abs(track.uAt(_t.x, clampZ)) < 14 && u > -track.halfDrop(clampZ) ? track.hy(clampZ) + 1.4 : -1e9;
       _t.y = Math.max(_t.y, floor);
+      const roof = Math.max(track.zoneSum('overhang', clampZ, 9), track.zoneSum('overhang', p.z, 6)); // rock overhead: duck under it
+      if (roof > 0) _t.y += (Math.min(_t.y, track.hy(clampZ) + 3.6) - _t.y) * Math.min(1, roof);
       _w.copy(p); _w.x += Math.sin(this.yaw) * 4.6; _w.z += Math.cos(this.yaw) * 4.6; _w.y += _f.y * 4 + 1.15;
       const e = k || ease(6.5, dt);
       this.at.lerp(_t, e); this.look.lerp(_w, k || ease(9, dt));

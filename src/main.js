@@ -65,6 +65,7 @@ function buildRoad(i) {
   const level = i === LAST ? endlessLevel(Math.ceil(Math.random() * 1e5)) : LEVELS[i], same = view && view.sim.level === level;
   const old = sim;
   sim = new Sim(RAPIER, { level, cargo: loaded(), truck: shown, trailer: towing, upgrades: save.up, track: same ? view.sim.track : undefined });
+  dash.dress(shown); // its dashboard is fetched now, not when the driver first looks at it
   if (same) view.attach(sim, look());
   else { if (view) view.dispose(); view = new LevelView(stage, sim, look()); }
   if (old) old.dispose();
@@ -186,7 +187,7 @@ function act(what, arg) {
   if (busy) return;
   if (what.startsWith('nav-')) return ui.move(what.slice(4));
   if (what === 'back') { if (mode === 'pause' || mode === 'shop') act('pause'); return; }
-  if (what !== 'yes' && (!['retry', 'rescue'].includes(what) || ui.name)) audio.knock();
+  if (what !== 'yes' && !what.startsWith('gear-') && (!['retry', 'rescue'].includes(what) || ui.name)) audio.knock();
   if (what === 'pick') { pick = +arg; ui.home(pick); }
   else if (what === 'cargo') {
     const c = cargoById(arg);
@@ -231,6 +232,11 @@ function act(what, arg) {
   else if (what === 'retry') { if (mode === 'fallen') retry(); }
   else if (what === 'yes') { if (mode === 'fallen' && !asked()) { if (fellT > 0.8) over(); return; } ui.press(); }
   else if (what === 'view') { if (mode === 'drive') { save.view = view.rig.next(); store(); } }
+  else if (what === 'gears') {
+    if (mode !== 'drive') return;
+    save.manual = !save.manual; save.seen.gears = 1; store();
+    ui.toast(save.manual ? 'Manual gears' : 'Automatic gears', !save.manual ? 'The truck changes gear for you' : ui.touching ? 'Change gear with the two arrows' : 'K for a higher gear, J for a lower one');
+  } else if (what.startsWith('gear-')) shift(what === 'gear-up' ? 1 : -1);
   else if (what.startsWith('sw-')) flick(what.slice(3));
   else if (what === 'sound' || what === 'music' || what === 'mirror') {
     save[what] = !save[what]; store(); audio.set(save.sound, save.music);
@@ -246,6 +252,17 @@ function flick(id) {
   audio.knock();
   ui.tray(true);
   ui.toast(on ? s.on : s.off, on ? s.note : s.offNote);
+}
+const TH = ['', '1st', '2nd', '3rd', '4th', '5th'];
+/** A gear change by hand. The clunk comes with the gear itself; if it will not go in, say why. */
+function shift(d) {
+  if (mode !== 'drive') return;
+  if (!save.manual) return ui.toast('Automatic gears', ui.touching ? 'Press A at the top to change gear yourself' : 'Press U to change gear yourself');
+  const no = sim.truck.change(d);
+  if (no) audio.knock();
+  if (no === 'fast') ui.toast(`Too fast for ${TH[sim.truck.gear - 1]}`, 'Slow down first');
+  else if (no === 'low') ui.toast('Low range stops at 2nd', 'Switch it off for the higher gears');
+  else if (no === 'reverse') ui.toast('In reverse', ui.touching ? 'Press GO for 1st gear' : 'Press W for 1st gear');
 }
 input.onTap = act;
 
@@ -349,14 +366,22 @@ function coach(inp, dt) {
   const tip = sim.cargo.id === 'stones' ? 'heap' : 'load-' + sim.cargo.id; // each load has one thing worth knowing
   if (!seen[tip] && z > 14 && sim.startZ < 14 && !(endless && tip === 'heap')) { // nothing pays double on the endless road
     if (z > 40) { seen[tip] = 1; store(); } return ui.hint(sim.cargo.tip); }
+  if (sim.heat > 0.55 && t.speed > 1) return sw.retard && sw.low ? ui.hint('The brakes are hot and fading. Keep off them and let the engine hold the truck')
+    : !sw.retard ? ui.hint(`The brakes are hot and fading. ${k('V')} lets the engine hold the truck`, 'The brakes are hot and fading. EXHAUST lets the engine hold the truck')
+      : ui.hint(`The brakes are hot and fading. ${k('G')} for low range`, 'The brakes are hot and fading. Press LOW');
+  const wade = sim.track.zoneSum('ford', z + 14, 10);
+  if (!seen.ford && (wade > 0.2 || seen.fordAt)) { if (wade > 0.2) { seen.fordAt = 1; return ui.hint('Deep water. Go slowly, and steer against the current.'); } seen.ford = 1; delete seen.fordAt; store(); }
   if (!seen.stop && z > 30) { if (inp.brake) { seen.stop = 1; store(); } else if (Math.abs(t.speed) > 5) return ui.hint(`${k('S')} to brake. Hold it to reverse.`, 'BRAKE slows you down. Hold it to reverse.'); }
   const parked = sim.vehicles.find((v) => v.parked && v.trigger === undefined && v.ground.z - z > 0 && v.ground.z - z < 30);
   if (parked && !seen.mirror && save.mirror) { if (parked.ground.z - z < 3) { seen.mirror = 1; store(); } return ui.hint('Squeeze past on the edge side. The mirrors show your back wheels.'); }
   if (!seen.view && z > 60 && !parked) { seen.viewT = (seen.viewT || 0) + dt; if (seen.viewT > 5) { seen.view = 1; store(); } return ui.hint(`${k('C')} changes the camera. Try the cabin.`, 'The camera button changes the view. Try the cabin.'); }
+  if (!seen.gears && seen.view && z > 110 && !parked) { seen.gearsT = (seen.gearsT || 0) + dt; if (seen.gearsT > 5) { seen.gears = 1; store(); } return ui.hint(`Want to change gear yourself? ${k('U')}`, 'Want to change gear yourself? Press A at the top.'); }
   // a switch that would help just now
   const once = (id, when, keys, touch) => { if (seen['try-' + id] || sw[id]) return false; if (when) { seen['at-' + id] = 1; ui.tray(true, 1500); ui.hint(keys, touch); return true; } if (seen['at-' + id]) { seen['try-' + id] = 1; store(); } return false; };
   if (once('wipers', view.rig.view === 'cabin' && (sim.level.rain || view.theme.snow) && z < 45, `Can't see? ${k('N')} starts the wipers`, "Can't see? Press WIPERS")) return;
   if (once('lock', sim.track.zoneSum('mud', z + 9, 8) > 0.3, `Mud ahead. ${k('T')} locks the back wheels together for more pull`, 'Mud ahead. DIFF LOCK gives more pull')) return;
+  if (once('lock', sim.track.zoneSum('loose', z + 9, 8) > 0.3, `Loose stones on a climb. ${k('T')} locks the back wheels together for more pull`, 'Loose stones on a climb. DIFF LOCK gives more pull')) return;
+  if (once('low', sim.track.hy(z + 14) - sim.track.hy(z + 10) > 0.54, `Steep climb. ${k('G')} is low range: slow, but strong`, 'Steep climb. LOW is slow, but strong')) return;
   if (once('retard', t.vel.y < -0.45 && t.speed > 4.5, `Steep hill down. ${k('V')} lets the engine do the braking`, 'Steep hill down. EXHAUST lets the engine do the braking')) return;
   idleT = (inp.throttle > 0.5 || inp.brake > 0.5) && Math.abs(t.speed) < 0.15 ? idleT + dt : 0;
   if (idleT > 6 && endless) return ui.hint(`Stuck? ${k('P')} pauses. From there you can end the run`, 'Stuck? Pause, then "End this run"');
@@ -378,7 +403,8 @@ function step(dt) {
   const hands = input.read(); // always: a gamepad has to work the menus too
   const inp = mode === 'drive' || mode === 'done' || mode === 'fallen' ? hands : { ...IDLE };
   if (mode === 'done') Object.assign(inp, { throttle: 0, brake: sim.truck.speed > 0.4 ? 1 : 0, hand: true, steer: 0, horn: false, tip: sim.truck.tilt > 0 ? 1 : 0 });
-  if (mode === 'drive') wire(inp, sw);
+  if (mode === 'drive') { wire(inp, sw); inp.manual = save.manual; }
+  input.paddles = mode === 'drive' && save.manual && !sim.atYard;
   if (mode !== 'pause') {
     if (mode === 'fallen') { // let the tumble play out before asking anything
       slow += (1 - slow) * Math.min(1, dt * 0.55);
@@ -401,7 +427,7 @@ function step(dt) {
   view.update(acc / DT, mode === 'pause' ? 0 : dt * slow, { braking: inp.brake > 0.05 && sim.truck.gear > 0, mirror: !!boxes, hazard: live && sw.hazard });
   audio.setHorn(live && inp.horn);
   audio.update(dt, mode === 'pause' ? null : sim, { theme: view.theme, inp, cabin, active: live || mode === 'fallen', sw: live ? sw : null });
-  if (live) { ui.frame(sim); coach(inp, dt); ui.switches(sw, nag > 0.6 ? (sw.engine ? 'park' : 'engine') : ''); }
+  if (live) { ui.frame(sim); ui.gears(save.manual, sim.truck.advice); coach(inp, dt); ui.switches(sw, nag > 0.6 ? (sw.engine ? 'park' : 'engine') : sim.heat > 0.55 && sim.truck.speed > 1 ? (!sw.retard ? 'retard' : !sw.low ? 'low' : '') : ''); }
   stage.render(boxes);
 }
 

@@ -21,6 +21,7 @@ const I = {
   eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/></svg>',
   full: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>',
   rockers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7.500" height="18" rx="2"/><rect x="13.500" y="3" width="7.500" height="18" rx="2"/><path d="M3 12h7.500v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM13.500 5a2 2 0 0 1 2-2H19a2 2 0 0 1 2 2v7h-7.500z" fill="currentColor" stroke="none"/></svg>',
+  up: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4 22 15.500H15.500V20h-7v-4.500H2z"/></svg>',
   horn: '<svg viewBox="0 0 32 32" fill="#f3f5f6"><path d="M3 13h5l15-8v22L8 19H3z"/><path d="M26 11q4 5 0 10" stroke="#f3f5f6" stroke-width="2.600" fill="none"/></svg>',
   flag: '<svg viewBox="0 0 24 24"><path d="M5 2v20" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M7 3h14l-4 5 4 5H7z" fill="#ffc629"/></svg>',
   truck: '<svg viewBox="0 0 30 22"><path d="M1 5h17v10H1zM19 7h6l4 5v3H19z" fill="currentColor"/><g fill="#14181b"><circle cx="6" cy="17" r="3.4"/><circle cx="13" cy="17" r="3.4"/><circle cx="24" cy="17" r="3.4"/></g></svg>',
@@ -55,14 +56,18 @@ export class UI {
     this.hud.innerHTML = `<div class="left"><div class="plate" id="count"><i class="pic"></i><span><b>0</b><small>/0</small></span><em id="cargo">$0</em></div><div id="drops"></div></div>
       <div id="way"><div class="line"></div></div>
       <div id="trek" class="plate"><b></b><em></em><small></small><small></small></div>
-      <div class="right"><button class="knob" id="tray" data-do="tray" aria-label="Truck switches" aria-expanded="false" aria-controls="panel">${I.rockers}</button><button class="knob" data-do="view" title="Camera (C)" aria-label="Change camera">${I.eye}</button><button class="knob" data-do="pause" title="Pause (P)" aria-label="Pause">${I.pause}</button></div>
-      <svg id="dial" viewBox="0 0 128 128" font-family="Barlow Condensed"><image href="${art('gauge')}" width="128" height="128"/>${ticks}<text x="64" y="92" text-anchor="middle" font-size="26" font-weight="700" fill="#ffc629" id="gear">1</text><text x="64" y="107" text-anchor="middle" font-size="11.5" font-weight="600" fill="#aeb7bd">km/h</text><g id="needle"><path d="M58 67.500 108 64 58 60.500z" fill="#ffc629"/></g><circle cx="64" cy="64" r="6" fill="#f3f5f6"/></svg>
+      <div class="right"><button class="knob" id="tray" data-do="tray" aria-label="Truck switches" aria-expanded="false" aria-controls="panel">${I.rockers}</button><button class="knob" data-do="view" title="Camera (C)" aria-label="Change camera">${I.eye}</button><button class="knob" id="box" data-do="gears"><b>A</b><small>Gears</small></button><button class="knob" data-do="pause" title="Pause (P)" aria-label="Pause">${I.pause}</button></div>
+      <svg id="dial" viewBox="0 0 128 128" font-family="Barlow Condensed"><image href="${art('gauge')}" width="128" height="128"/>${ticks}<text x="64" y="92" text-anchor="middle" font-size="26" font-weight="700" fill="#ffc629" id="gear">1</text><text x="64" y="107" text-anchor="middle" font-size="11.5" font-weight="600" fill="#aeb7bd" id="unit">km/h</text><g id="needle"><path d="M58 67.500 108 64 58 60.500z" fill="#ffc629"/></g><circle cx="64" cy="64" r="6" fill="#f3f5f6"/></svg>
       <div id="panel" role="group" aria-label="Truck controls">${SWITCHES.map((s) => `<button class="sw" data-sw="${s.id}" title="${s.on} (${s.key})" aria-pressed="false"><span class="rock">${s.icon}</span><span class="tag-">${s.label}</span><kbd>${s.key}</kbd></button>`).join('')}</div>
+      <div id="shift" role="group" aria-label="Gears" hidden><button class="knob" data-gear="gear-up" title="Higher gear (K)" aria-label="Higher gear">${I.up}<kbd>K</kbd></button><button class="knob" data-gear="gear-down" title="Lower gear (J)" aria-label="Lower gear">${I.up}<kbd>J</kbd></button></div>
       <div id="hint"></div>`;
     this.panel = $('panel');
     // a finger on GO must not stop another finger from flicking a switch, so these act on the press itself
     this.panel.addEventListener('pointerdown', (e) => { const b = e.target.closest('.sw'); if (b) { e.preventDefault(); this.act('sw-' + b.dataset.sw); } });
     this.panel.addEventListener('click', (e) => { const b = e.target.closest('.sw'); if (b && e.detail === 0 && e.pointerType === '') this.act('sw-' + b.dataset.sw); });
+    this.box = $('box'); this.shiftEl = $('shift');
+    this.shiftEl.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-gear]'); if (b) { e.preventDefault(); this.act(b.dataset.gear); } });
+    this.shiftEl.addEventListener('click', (e) => { const b = e.target.closest('[data-gear]'); if (b && e.detail === 0 && e.pointerType === '') this.act(b.dataset.gear); });
     this.hud.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) this.act(b.dataset.do); });
     this.count = $('count'); this.needle = $('needle'); this.gearEl = $('gear'); this.hintEl = $('hint'); this.way = $('way'); this.trek = $('trek');
     const upright = $('turn-it');
@@ -109,6 +114,7 @@ export class UI {
     this.way.querySelectorAll('.ms, .me').forEach((e) => e.remove());
     this.marks = sim.level.milestones.map((z) => { const m = document.createElement('div'); m.className = 'ms'; m.style.left = (z / this.span) * 100 + '%'; this.way.append(m); return { z, m }; });
     this.me = document.createElement('div'); this.me.className = 'me'; this.way.append(this.me);
+    this.shiftEl.className = sim.track.side > 0 ? 'l' : 'r';
     $('dial').setAttribute('class', sim.track.side > 0 ? 'l' : 'r'); // on the mountain side, so the edge stays in sight
     const src = `${import.meta.env.BASE_URL}dash/wheel_${boardOf(sim.truck.spec.id)}.webp`; // the steering wheel that goes with this truck's dashboard
     if (!$('t-wheel').src.endsWith(src.slice(1))) $('t-wheel').src = src;
@@ -134,6 +140,17 @@ export class UI {
     for (const b of this.panel.children) { const on = sw[b.dataset.sw]; b.classList.toggle('on', !!on); b.classList.toggle('blink', b.dataset.sw === blink); b.setAttribute('aria-pressed', !!on); }
   }
 
+  /** Who changes gear: the letter on the button, and the two arrows when it is the driver. `advice` lights the one that would help. */
+  gears(manual, advice = 0) {
+    const key = manual + '/' + advice;
+    if (key === this.gearKey) return;
+    this.gearKey = key;
+    this.box.firstChild.textContent = manual ? 'M' : 'A';
+    this.box.title = `${manual ? 'Manual' : 'Automatic'} gears (U)`; this.box.setAttribute('aria-label', manual ? 'Manual gears. Switch to automatic' : 'Automatic gears. Switch to manual');
+    this.shiftEl.hidden = !manual;
+    [1, -1].forEach((d, i) => this.shiftEl.children[i].classList.toggle('now', manual && advice === d));
+  }
+
   frame(sim) {
     if (this.endless) this.frameTrek(sim);
     const s = this.shown, on = sim.load.inBed, tipped = sim.atYard && sim.load.chute + sim.load.yard > 0, have = tipped ? 'c' + sim.load.chute + '/' + sim.load.yard : on;
@@ -142,6 +159,8 @@ export class UI {
     if (a !== s.a) this.needle.setAttribute('transform', `rotate(${(s.a = a)} 64 64)`); // whole degrees: every change repaints the dial
     const g = sim.truck.gear < 0 ? 'R' : String(sim.truck.gear);
     if (g !== s.gear) this.gearEl.textContent = s.gear = g;
+    const hot = sim.heat > 0.55; // the words under the gear become a warning lamp
+    if (hot !== s.hot) { s.hot = hot; $('unit').textContent = hot ? 'HOT BRAKES' : 'km/h'; $('dial').classList.toggle('hot', hot); }
     if (this.endless) return;
     const at = (clamp(sim.truck.pos.z / this.span, 0, 1) * 100).toFixed(1) + '%';
     if (at !== s.at) this.me.style.left = s.at = at;
@@ -241,11 +260,12 @@ export class UI {
   shop(id = save.truck, tow = false) {
     const t = truckById(id), r = t.trailer, rigged = save.trailers.includes(t.id), mine = save.trucks.includes(t.id), coat = coatOf(t.id), poor = (c) => (save.money < c ? 'poor' : '');
     const spent = this.name === 'shop' && this.had > save.money; this.had = save.money;
-    const bar = (label, v) => `<span>${label}</span><i style="--v:${Math.round(clamp(v, 0.08, 1) * 100)}%"></i>`;
+    const carry = tow ? r : t, bar = (label, v, of) => { const lo = Math.min(...of), hi = Math.max(...of); return `<span>${label}</span><i style="--v:${Math.round(12 + (88 * (v - lo)) / (hi - lo))}%"></i>`; }; // from the least of all of them to the most, so no two look alike that are not
+    const rigs = [...TRUCKS, ...TRUCKS.flatMap((q) => q.trailer || [])], deep = (q) => q.bed.y1 - q.bed.y0, load = (q) => q.load ?? 1;
     const fleet = TRUCKS.map((q) => { const own = save.trucks.includes(q.id); return `<button class="lorry ${q.id === t.id ? 'on' : ''} ${own ? 'own' : ''}" data-do="truck" data-arg="${q.id}" aria-pressed="${q.id === t.id}" aria-label="${q.name}" title="${q.name}">${pic('truck_' + q.id)}<small>${own ? '' : cash(q.cost)}</small></button>`; }).join('');
     this.show('shop', `<div class="shop"><div class="garage" role="group" aria-label="Trucks">${fleet}</div>
       <div class="purse">${bank()}<button class="word" data-do="home" data-first>Done</button></div>
-      <div class="model"><h2 class="big">${t.name}</h2><div class="meters">${bar('Power', (t.power - 0.7) / 0.65)}${bar('Brakes', (t.brake - 0.7) / 0.55)}${bar('Sides', (t.bed.y1 - t.bed.y0 - 0.6) / 0.7)}</div>
+      <div class="model"><h2 class="big">${t.name}</h2><div class="meters">${bar('Power', t.power, TRUCKS.map((q) => q.power))}${bar('Brakes', t.brake, TRUCKS.map((q) => q.brake))}${bar('Load', load(carry), rigs.map(load))}${bar('Sides', deep(carry), rigs.map(deep))}</div>
         ${r && mine ? `<div class="hitch" role="group" aria-label="What the truck carries"><button class="word ${tow ? '' : 'red'}" data-do="body" data-arg="bed" aria-pressed="${!tow}">Tipper</button><button class="word ${tow ? 'red' : ''}" data-do="body" data-arg="trailer" aria-pressed="${tow}">Trailer</button></div>` : ''}
         ${tow ? `<span class="plus">+${Math.round((r.load - 1) * 100)}% load</span>` : ''}
         ${tow && mine && !rigged ? `<button class="go ${poor(r.cost)}" data-do="rig" data-arg="${t.id}">Buy ${cash(r.cost)}</button>` : ''}${mine ? '' : `<button class="go ${poor(t.cost)}" data-do="hire" data-arg="${t.id}">Buy ${cash(t.cost)}</button>`}</div>
@@ -258,7 +278,7 @@ export class UI {
     const f = (k, label) => `<button class="word ${save[k] ? '' : 'off'}" data-do="${k}" aria-pressed="${save[k]}">${label}</button>`, taught = this.name === 'pause' && !!this.screen.querySelector('.taught');
     this.show('pause', `<div class="halt ${taught ? 'taught' : ''}"><img src="${art('goat')}" alt="" draggable="false"><div class="menu"><h2 class="big">Paused</h2><button class="go" data-do="resume" data-first>Keep driving</button>${this.endless ? `<button class="word" data-do="end">${ARROW.out}End this run</button>` : `<button class="word" data-do="rescue">${ARROW.back}Last milestone</button><button class="word" data-do="again">${ARROW.again}Restart</button><button class="word" data-do="home">${ARROW.out}All roads</button>`}
       <div class="flip">${f('sound', 'Sound')}${f('music', 'Radio')}${f('mirror', 'Mirrors')}</div><button class="word" data-keys>${ARROW.keys}Keys</button></div>
-      <div class="keys"><kbd>W</kbd><span>Go</span><kbd>S</kbd><span>Brake, reverse</span><kbd>A D</kbd><span>Steer</span><kbd>Space</kbd><span>Handbrake</span><kbd>E Q</kbd><span>Tip bed</span><kbd>H</kbd><span>Horn</span><kbd>C</kbd><span>Camera</span>${this.endless ? '' : '<kbd>R</kbd><span>Last milestone</span>'}<kbd>M</kbd><span>Mirrors</span>${SWITCHES.map((s) => `<kbd>${s.key}</kbd><span>${s.label}</span>`).join('')}</div></div>`);
+      <div class="keys"><kbd>W</kbd><span>Go</span><kbd>S</kbd><span>Brake, reverse</span><kbd>A D</kbd><span>Steer</span><kbd>Space</kbd><span>Handbrake</span><kbd>E Q</kbd><span>Tip bed</span><kbd>H</kbd><span>Horn</span><kbd>C</kbd><span>Camera</span><kbd>U</kbd><span>Auto or manual gears</span><kbd>K J</kbd><span>Gear up, down</span>${this.endless ? '' : '<kbd>R</kbd><span>Last milestone</span>'}<kbd>M</kbd><span>Mirrors</span>${SWITCHES.map((s) => `<kbd>${s.key}</kbd><span>${s.label}</span>`).join('')}</div></div>`);
   }
 
   gone(sim, from) {

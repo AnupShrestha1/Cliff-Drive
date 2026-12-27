@@ -34,7 +34,7 @@ export class LevelView {
     const how = { low: stage.quality < 2, z: sim.truck.pos.z };
     this.terrain = sim.level.endless ? new EndlessTerrain(sim.track, this.theme, how) : buildTerrain(sim.track, this.theme, how);
     this.static.add(this.terrain.root);
-    this.streams = sim.track.zones.filter((z) => z.type === 'stream').map((z) => { const m = buildStream(sim.track, z, this.theme); this.static.add(m); return { m, z }; });
+    this.streams = sim.track.zones.filter((z) => z.type === 'stream' || z.type === 'ford').map((z) => { const m = buildStream(sim.track, z, this.theme); this.static.add(m); return { m, z }; });
     stage.scene.add(this.static);
     this.fx = new Particles(stage.scene, this.theme);
     this.weather = new Weather(stage.scene, { rain: sim.level.rain || 0, snow: this.theme.snow ? 0.8 : 0 });
@@ -68,6 +68,7 @@ export class LevelView {
     if (this.props.legs) for (const q of this.props.legs.values()) this.dress(q);
     this.lights = this.theme.night;
     this.smashed = false;
+    this.fog = null; // whatever it is where this run begins
     this.snap(); this.snap();
     this.rig.cut();
     this.update(1, 0.016, { cut: true });
@@ -144,12 +145,23 @@ export class LevelView {
       const wet = track.wet(w.point.z), rate = Math.min(1, sp * 0.13) + (w.sliding ? 0.6 : 0);
       if (Math.random() > rate * dt * (wet > 0.3 ? 40 : 17)) continue;
       _a.copy(w.point);
-      if (track.zoneSum('stream', _a.z, 1) > 0.4) fx.puff(_a, 2, 0.25, { color: '#dfe9ea', size: 0.12, grow: 0.7, life: 0.6, alpha: 0.6, burst: 1.4, lift: 2, fall: 6 });
+      if (track.zoneSum('ford', _a.z, 1) > 0.4) fx.puff(_a.setY(_a.y + 0.45), 3, 0.5, { color: '#e4eef0', size: 0.16, grow: 0.9, life: 0.7, alpha: 0.6, burst: 1 + sp * 0.5, lift: 1.2 + sp * 0.35, fall: 7 });
+      else if (track.zoneSum('stream', _a.z, 1) > 0.4) fx.puff(_a, 2, 0.25, { color: '#dfe9ea', size: 0.12, grow: 0.7, life: 0.6, alpha: 0.6, burst: 1.4, lift: 2, fall: 6 });
       else if (wet > 0.3) fx.puff(_a, 1, 0.15, { color: '#6b4027', size: 0.05, grow: 0, life: 0.8, alpha: 1, burst: 1.6, lift: 2.4, fall: 9, hard: 1, drag: 0.2 });
       else fx.puff(_a, 1, 0.15, { color: this.dust, size: 0.3, grow: 1.1, life: 1.7, alpha: this.theme.wetness ? 0.1 : 0.26, vx: truck.vel.x * 0.15, vz: truck.vel.z * 0.15 });
       // grit runs off the edge from under the outer wheels
       const u = track.uAt(_a.x, _a.z);
       if (u < -(track.edge(_a.z) - 0.5) && Math.random() < 0.5) fx.puff(track.roadPoint(-track.edge(_a.z), _a.z, _b), 2, 0.2, { color: '#8a7d68', size: 0.05, grow: 0, life: 1.6, alpha: 1, vx: -track.side * 0.9, burst: 0.5, lift: 0.4, fall: 9.8, hard: 1, drag: 0.1 });
+    }
+    // brakes that have had too much: thin smoke at first, then a good deal of it
+    for (const rig of this.trailer ? [truck, sim.trailer] : [truck]) if (rig.heat > 0.5) for (const w of rig.wheels) if (w.on && Math.random() < dt * (rig.heat - 0.45) * 26) {
+      rig.toWorld(w.x * 1.15, 0.5, w.z, _a);
+      fx.add({ x: _a.x, y: _a.y, z: _a.z, vx: (Math.random() - 0.5) * 0.4, vy: 0.9, vz: (Math.random() - 0.5) * 0.4, color: '#b9b6b2', size: 0.22, grow: 1, life: 1.6, alpha: Math.min(0.42, (rig.heat - 0.4) * 0.6), drag: 0.8 });
+    }
+    if (this.fog > 0.3 && Math.random() < dt * 5 * this.fog) { // shreds of it blow across the road
+      const z = truck.pos.z + 4 + Math.random() * 30;
+      track.roadPoint((Math.random() - 0.5) * 9, z, _a);
+      fx.add({ x: _a.x, y: _a.y + 0.6 + Math.random() * 2.4, z, vx: track.side * 1.1, vz: -0.5, color: this.theme.fog, size: 2.6 + Math.random() * 2.4, grow: 0.5, life: 4.5, alpha: 0.16, drag: 0, spin: 0.05 });
     }
     if (!truck.dead && !truck.off && !truck.spec.electric && Math.random() < dt * (7 + truck.throttle * 26)) {
       const pipe = this.truck.n.Exhaust.position;
@@ -183,6 +195,9 @@ export class LevelView {
       for (const q of [...this.props.slabs, ...this.props.milestones]) q.m.visible = q.m.position.distanceTo(eye) < 130;
       for (const q of this.props.traffic) if (q.o.trigger !== undefined) q.g.visible = q.g.position.distanceTo(eye) < 260;
     }
+    const mist = sim.track.fogAt(sim.truck.pos.z);
+    this.fog = this.fog === null ? mist : this.fog + (mist - this.fog) * Math.min(1, dt * 1.5);
+    stage.setFog(this.fog, this.lights);
     this.terrain.update?.(sim.truck.pos.z);
     this.terrain.tick(this.time, stage.camera.position);
     for (const s of this.flows) s.m.material.uniforms.t.value = this.time;

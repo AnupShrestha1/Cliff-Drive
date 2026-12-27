@@ -16,7 +16,7 @@
  * words come just under it, the hands' controls stay in the two bottom corners.
  */
 @media (max-height: 470px) {
-  .touching { --wheel: clamp(132px, 38vmin, 164px); --row: calc(var(--top) + 46px); --from: calc(var(--pad) + 190px); --upto: calc(var(--pad) + 172px); } /* the strip's free middle: between the load and the buttons */
+  .touching { --wheel: clamp(132px, 38vmin, 164px); --row: calc(var(--top) + 46px); --from: calc(var(--pad) + 190px); --upto: calc(var(--pad) + 226px); } /* the strip's free middle: between the load and the buttons */
   .touching .knob { width: 46px; height: 46px; } .touching .knob svg { width: 21px; height: 21px; }
   .touching #hud .right { gap: 8px; }
   .touching #count { height: 40px; font-size: 25px; } .touching #count .pic { width: 28px; height: 25px; }
@@ -43,6 +43,8 @@
   #t-go { width: 78px; height: 124px; } #t-stop { right: calc(var(--pad) + 86px); width: 98px; height: 98px; }
   #t-horn { right: calc(var(--pad) + 94px); bottom: calc(var(--bot) + 104px); width: 84px; height: 46px; }
   #t-go::after, #t-stop::after, #t-horn::after { content: ''; position: absolute; inset: -4px; }
+  .touching #shift, .incab.touching #shift { right: calc(var(--pad) + 194px); bottom: var(--bot); gap: 8px; } .touching #shift .knob { width: 62px; height: 56px; }
+  .touching:has(#t-tip:not([hidden])) #shift { bottom: calc(var(--bot) + 85px); grid-auto-flow: column; } /* in the yard the tip buttons stand there */
   #t-tip { right: calc(var(--pad) + 194px); } #t-tip button { width: 68px; height: 77px; }
   #t-wheel, #t-go, #t-stop, #t-horn { opacity: .72; transition: opacity .15s; } #t-wheel:active, #touch .down, .incab #t-wheel, .incab #t-go, .incab #t-stop, .incab #t-horn { opacity: 1; }
 

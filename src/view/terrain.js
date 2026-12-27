@@ -86,11 +86,11 @@ export function* sheetWork(track, s, name, theme, pad = 0) {
       const yard = track.inYard(z);
       dirt = 1;
       const crown = Math.exp(-((u / 0.42) ** 2)) * 0.5;
-      grass = clamp((0.55 - e) * 1.1 + patch * 0.9 + crown * (0.6 + patch), 0, 1) * clamp(theme.green * 1.5, 0.35, 1) * (1 - yard) * (1 - Math.min(1, track.zoneSum('mud', z, 3) + track.zoneSum('stream', z, 3)));
+      grass = clamp((0.55 - e) * 1.1 + patch * 0.9 + crown * (0.6 + patch), 0, 1) * clamp(theme.green * 1.5, 0.35, 1) * (1 - yard) * (1 - Math.min(1, track.zoneSum('mud', z, 3) + track.water(z, 3) + track.zoneSum('loose', z, 3)));
       if (theme.snow) grass = clamp(track.zoneSum('ice', z, 4) * 0.5 + (0.9 - e) * 0.9 + patch * 0.5, 0, 1);
       wet = clamp(track.wet(z) * (0.8 + patch) + (theme.wetness || 0) * (0.35 + patch * 0.8) + track.zoneSum('ice', z, 4) * 0.9, 0, 1);
       const rut = Math.exp(-(((Math.abs(u) - 0.98) / 0.34) ** 2));
-      shade = 1 - rut * 0.16 * (1 - yard) - 0.12 * smooth(0.5, 0, e) - 0.35 * track.gap(z);
+      shade = (1 + 0.14 * track.zoneSum('loose', z, 3)) - rut * 0.16 * (1 - yard) - 0.12 * smooth(0.5, 0, e) - 0.35 * track.gap(z);
       if (track.gap(z) > 0.2) { dirt = 0.2; grass = 0; }
       const slide = track.zoneSum('slide', z, 4);
       if (slide > 0.05) dirt = 1;
@@ -100,7 +100,7 @@ export function* sheetWork(track, s, name, theme, pad = 0) {
       grass = clamp(flat * (0.35 + theme.green) + patch * 1.1 - 0.28 + theme.green * 0.55 * (track.steep > 1.2 ? 1 : 0.6) - 0.3, 0, 1);
       if (theme.snow) grass = clamp(smooth(0.18, 0.6, ny) + patch * 0.6 - 0.1, 0, 1);
       dirt = clamp((name === 'drop' ? 1.2 - d * 1.1 : 0.9 - d * 0.9) + (flat - 0.5) * 0.35 + patch * 0.3, 0, 1);
-      const water = track.zoneSum('stream', z, 2);
+      const water = track.water(z, 2);
       wet = clamp(water * smooth(0.9, 0.2, Math.abs(patch)) * (name === 'wall' ? smooth(40, 10, u) : smooth(30, 0, d)) + (theme.wetness || 0) * 0.5 * (0.5 + patch), 0, 1);
       if (water > 0.4) grass *= 0.4;
       const cave = ridged3(z * 0.33, y * 0.24, 4.5, seed + (name === 'drop' ? 44 : 64), 2);
@@ -240,7 +240,7 @@ export class Flora {
     for (let k = 0; k < len * 11 * thick; k++) { // verges
       if (k % 80 === 79) yield;
       const z = z0 + r() * span, wallSide = r() < 0.45, e = Math.pow(r(), 1.6) * 0.8;
-      if (track.gap(z) > 0.05 || track.inYard(z) > 0.2 || track.slabCut(z) > 0.1 || track.zoneSum('stream', z, 3) > 0.2) continue;
+      if (track.gap(z) > 0.05 || track.inYard(z) > 0.2 || track.slabCut(z) > 0.1 || track.water(z, 3) > 0.2) continue;
       if (noise2(z * 0.16, wallSide ? 3 : 9, track.seed + 80) < -0.12) continue;
       const u = wallSide ? track.halfWall(z) - e * 0.5 + 0.15 : -(track.edge(z) - e * 0.6);
       track.roadPoint(u, z, p);
@@ -385,9 +385,9 @@ function waterMaterial(theme) {
 export function buildSky(theme) {
   const m = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { a: { value: new THREE.Color(theme.sky[0]) }, b: { value: new THREE.Color(theme.sky[1]) }, c: { value: new THREE.Color(theme.fog) }, sun: { value: new THREE.Vector3(...theme.sunDir).normalize() }, sunC: { value: new THREE.Color(theme.sun) }, k: { value: theme.night ? 0.25 : 1 }, cloud: { value: theme.cloud ?? 0.5 }, stars: { value: theme.night ? 1 : 0 } },
+    uniforms: { a: { value: new THREE.Color(theme.sky[0]) }, b: { value: new THREE.Color(theme.sky[1]) }, c: { value: new THREE.Color(theme.fog) }, sun: { value: new THREE.Vector3(...theme.sunDir).normalize() }, sunC: { value: new THREE.Color(theme.sun) }, k: { value: theme.night ? 0.25 : 1 }, haze: { value: 0 }, cloud: { value: theme.cloud ?? 0.5 }, stars: { value: theme.night ? 1 : 0 } },
     vertexShader: 'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }',
-    fragmentShader: `varying vec3 d; uniform vec3 a, b, c, sun, sunC; uniform float k, cloud, stars;
+    fragmentShader: `varying vec3 d; uniform vec3 a, b, c, sun, sunC; uniform float k, haze, cloud, stars;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5); }
       float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
       float fbm(vec2 p){ float s = 0., q = .5; for(int i=0;i<5;i++){ s += q*n(p); p = p*2.03+7.; q *= .5; } return s; }
@@ -401,6 +401,7 @@ export function buildSky(theme) {
         gl_FragColor = vec4(col, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(c, 1.)).rgb, 1. - pow(1. - haze, 4.)); // last, as fog is on everything else, and as soon as it hides far mountains, so that the two match
       }`,
   });
   const s = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 20), m);

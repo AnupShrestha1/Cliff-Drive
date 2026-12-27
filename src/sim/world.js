@@ -11,6 +11,7 @@ export const DT = 1 / 60;
 const RESTS = new Map(); // how each load came to rest in its bed, so that a retry need not settle it all over again
 const BALLAST = 155; // kg for each boulder a full load would have had; a boulder is about 190
 const HEAP_GRIP = 0.4, HOP = 1.9;
+const PUSH = 3, WADE = 0.05; // a ford: how hard the current shoves towards the drop, and how hard the water holds back (more with speed), for each kilo of truck
 // an endless road, metres: ground to stand on behind and ahead of the truck, hazards either way, how far on the line is laid, and what must be there whatever it costs
 const BEHIND = 75, AHEAD = 100, HAZARDS = 200, LAID = 800, MUST = 50;
 const v = () => new Vector3();
@@ -102,10 +103,10 @@ export class Sim {
     this.passed = [];
     this.env = {
       mu: (z, q) => this.grip(z, q),
-      drag: (z) => this.track.zoneSum('mud', z, 4) * 0.16 + this.track.zoneSum('stream', z, 2) * 0.05,
+      drag: (z) => this.track.zoneSum('mud', z, 4) * 0.16 + this.track.water(z, 2) * 0.05 + this.track.zoneSum('loose', z, 4) * 0.05,
       rayFilter: (c) => {
         const i = this.info.get(c.handle);
-        if (i?.kind === 'stone' && this.cargo.id !== 'stones') { i.pressed = true; return false; } // a sofa under the tyres is flattened; climbing it would flip the truck
+        if (i?.kind === 'stone' && (this.cargo.id !== 'stones' || (this.atYard && !i.inBed))) { i.pressed = true; return false; } // a sofa under the tyres is flattened; climbing it, or a boulder dropped in the yard, would flip the truck
         return !i?.ghost && i?.kind !== 'truck';
       },
     };
@@ -141,7 +142,8 @@ export class Sim {
   grip(z, wheel) {
     if (wheel.other && this.info.get(wheel.other.handle)?.kind === 'plank') return 0.72;
     const wet = this.track.wet(z), rain = this.level.rain ? 0.14 : 0, ice = this.track.zoneSum('ice', z, 4);
-    return 0.86 - rain - wet * 0.3 - ice * 0.42;
+    const ford = this.track.zoneSum('ford', z, 2), loose = this.track.zoneSum('loose', z, 4); // hurry through deep water and the tyres float
+    return Math.max(0.12, 0.86 - rain - wet * 0.3 - ice * 0.42 - (ford && ford * (0.03 + 0.035 * Math.abs(this.truck?.speed || 0))) - loose * 0.22);
   }
 
   buildGround() {
@@ -300,7 +302,7 @@ export class Sim {
       this.moveOncoming(o, 0);
     } else if (h.type === 'goats') {
       for (let i = 0; i < (h.count || 4); i++) {
-        const z = h.z + (i - 1.5) * 1.5 + this.rand(), u = (i % 2 ? 1 : -1) * (0.3 + this.rand() * 1.1);
+        const z = h.z + (i - 1.5) * 1.5 + this.rand(), off = (i % 2 ? 1 : -1) * (0.3 + this.rand() * 1.1), u = start > h.z ? track.halfWall(z) - 0.4 : off; // already passed: they wait by the rock, or the crane would set the trailer down on them
         const { p } = roadPose(track, u, z);
         const body = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(p.x, p.y + 0.45, p.z));
         const c = world.createCollider(R.ColliderDesc.ball(0.4), body);
@@ -555,6 +557,7 @@ export class Sim {
       s.inBed = carrier.inBed(_b);
       if (!s.inBed && was && !this.away && !this.quiet && carrier.tilt < 0.02) { this.putBack(s, back++); s.inBed = true; } // nothing is lost before the truck has pulled away
       if (s.inBed) { inBed++; continue; }
+      if (was && this.trailer && this.atLog) this.sling(s, t);
       const u = track.uAt(t.x, t.z), inChute = t.z > this.chute.z0 - 1.5 && t.z < this.chute.z1 + 1.5;
       if (inChute && u < this.chute.u - 0.1) {
         s.landed = true;
@@ -570,6 +573,12 @@ export class Sim {
       if (!this.quiet && t.y < track.hy(t.z) - 70) this.retire(s);
     }
     this.load = { inBed, chute, yard, lost: lost + (this.total - this.stones.length) };
+  }
+
+  /** Off the side of a tipping trailer: fast enough to clear the log from where it is parked, or the first few stop short and dam the rest. */
+  sling(s, t) {
+    const l = s.body.linvel(), out = -this.track.side, v = (this.track.uAt(t.x, t.z) - this.chute.u + 0.6) / 0.33;
+    if (l.x * out < v) s.body.setLinvel({ x: v * out, y: l.y, z: l.z }, true);
   }
 
   retire(s) {
@@ -688,14 +697,15 @@ export class Sim {
   /** A boulder wedged under the truck cracks up rather than leaving you beached on it. So does one that fell out of the bed. */
   stepWedged() {
     for (const s of [...this.loose, ...this.stones]) {
+      if (s.pressed && this.atYard && s.kind === 'stone' && this.cargo.id === 'stones' && s.body && !s.ghost) { s.ghost = true; s.c.setCollisionGroups(0x0002fffe); } // in the yard it still counts, so the truck passes over it instead
       if (!s.body || (s.kind !== 'boulder' && (s.kind !== 'stone' || s.inBed || s.landed || this.atYard))) continue;
       const t = s.body.translation();
       if (t.y < this.track.hy(t.z) - 60) { this.retire(s); continue; }
       this.truck.toLocal(_a.set(t.x, t.y, t.z), _b);
       let under = Math.abs(_b.x) < 1.35 && _b.z < this.truck.spec.front + 0.35 && _b.z > -4.3 && _b.y < 1;
       if (this.trailer && !under) { this.trailer.toLocal(_a, _b); under = Math.abs(_b.x) < 1.35 && _b.z < 0 && _b.z > this.trailer.spec.back - 0.3 && _b.y < 1; }
-      const ridden = under && this.wheels.some((w) => w.on && w.other?.handle === s.c.handle); // a wheel up on a rock tips a tall load over, so the rock gives way first
-      s.wedged = under || s.pressed ? (s.wedged || 0) + (s.pressed ? DT * 6 : ridden ? DT * 5 : DT) : 0;
+      const ridden = this.wheels.some((w) => w.on && w.other?.handle === s.c.handle); // a wheel up on a rock tips a tall load over, so the rock gives way first, a big one soonest
+      s.wedged = under || ridden || s.pressed ? (s.wedged || 0) + (s.pressed ? DT * 6 : ridden ? DT * 5 * Math.max(1, (s.r / 0.35) ** 3) : DT) : 0;
       s.pressed = false;
       if (s.wedged > 0.9 && !s.ghost) {
         this.emit('crumble', { x: t.x, y: t.y, z: t.z, r: s.r });
@@ -789,11 +799,12 @@ export class Sim {
     }
     truck.step(dead ? { throttle: 0, brake: 0, steer: 0 } : this.atLog && !trailer ? { ...input, stop: true } : input, DT, this.env);
     if (trailer) { trailer.dead = dead; trailer.step(DT, this.env); }
+    for (const rig of trailer ? [truck, trailer] : [truck]) this.wade(rig);
     for (const o of this.vehicles) if (o.trigger !== undefined) this.moveOncoming(o, DT);
     if (this.goats.length) this.stepGoats(DT);
     if (this.falls.length && !this.quiet) this.stepFalls();
     this.stepWeak();
-    if (!this.quiet && (this.loose.length || this.load?.lost)) this.stepWedged(); // not while loading: anything that rolls off is put back
+    if (!this.quiet && (this.loose.length || this.load?.lost || this.load?.yard)) this.stepWedged(); // not while loading: anything that rolls off is put back
     world.step(this.queue);
     this.hits();
     truck.sync();
@@ -803,6 +814,16 @@ export class Sim {
     if (Math.round(this.time / DT) % 5 === 0) this.countStones();
     if (!this.quiet) this.judge();
   }
+
+  /** Deep water shoves sideways, holds the truck back, and cools the brakes. */
+  wade(rig) {
+    const z = rig.pos.z, k = (rig.wading = this.track.zoneSum('ford', z, 2));
+    if (!k || !rig.grounded) return;
+    const yaw = this.track.yaw(z), m = rig.spec.mass * k * DT, s = -this.track.side * PUSH, v = rig.vel, d = WADE * Math.hypot(v.x, v.z);
+    rig.body.applyImpulse({ x: (Math.cos(yaw) * s - v.x * d) * m, y: 0, z: (-Math.sin(yaw) * s - v.z * d) * m }, true);
+  }
+  /** How hot the hottest brakes are: 0 cold, over 0.55 they begin to fade, 1 smoking. */
+  get heat() { return Math.max(this.truck.heat, this.trailer?.heat || 0); }
 
   /** Parked with the whole trailer beside the log, close enough for the load to clear the edge. */
   alongside() {

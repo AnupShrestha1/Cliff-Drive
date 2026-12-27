@@ -3,10 +3,12 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { Sim, DT } from '../src/sim/world.js';
 import { Bot } from '../src/sim/bot.js';
 import { LEVELS } from '../src/levels.js';
+import { Track } from '../src/sim/track.js';
 await RAPIER.init();
 const which = process.argv[2] === undefined || process.argv[2] === 'all' ? LEVELS.map((_, i) => i) : [+process.argv[2]];
 for (const i of which) {
-  const sim = new Sim(RAPIER, { level: LEVELS[i], truck: process.env.TRUCK, trailer: !!process.env.TRAILER, cargo: process.env.CARGO, startZ: LEVELS[i].track.length - 58 }), bot = new Bot(sim, {});
+  const track = new Track(LEVELS[i].track, LEVELS[i].hazards); let from = track.length - 58; while ([-12, -8, -4, 0, 4].some((d) => track.gap(from + d) > 0)) from -= 2; // not with the trailer hanging over a bridge
+  const sim = new Sim(RAPIER, { level: LEVELS[i], truck: process.env.TRUCK, trailer: !!process.env.TRAILER, cargo: process.env.CARGO, startZ: from }), bot = new Bot(sim, {});
   let t = 0, done = null; const log = [];
   while (t < 70 && sim.state === 'drive') {
     const was = bot.phase; sim.step(bot.input()); t += DT;

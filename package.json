@@ -10,7 +10,9 @@
     "test": "bash tests/all.sh",
     "test:cargo": "node tests/cargo.mjs",
     "test:endless": "bash tests/endless.sh",
+    "test:gears": "node tests/gears.mjs",
     "test:parked": "node tests/parked.mjs",
+    "test:steep": "node tests/steep-track.mjs && node tests/steep-drive.mjs",
     "test:switches": "node tests/switches.mjs",
     "test:trucks": "bash tests/trucks.sh",
     "test:yard": "node tests/yard.mjs all && node tests/empty.mjs"

@@ -65,7 +65,7 @@ const size = (sim) => ({ bodies: sim.world.bodies.len(), colliders: sim.world.co
 { // goats, rockfalls and oncoming traffic happen once; slabs and parked trucks are still there
   const once = ['goats', 'rockfall', 'oncoming'], stays = ['parked'];
   let checked = { once: 0, stays: 0 };
-  for (let seed = 1; seed < 7; seed++) {
+  for (let seed = 1; seed < 16; seed++) {
     const sim = make(seed), had = (leg) => sim.legs.get(leg.n)?.things.map((s) => s.kind || 'fall') || [];
     const first = new Map();
     carry(sim, 1200, 20, () => { for (const [n, l] of sim.legs) if (!first.has(n)) first.set(n, had(l.leg)); });
@@ -116,7 +116,7 @@ const size = (sim) => ({ bodies: sim.world.bodies.len(), colliders: sim.world.co
   console.log('ok   ends once, one way or the other');
 }
 { // a stream is heard from 45 m off, also from the next hundred metres
-  const by = (zones, z) => Math.max(0, ...zones.filter((q) => q.type === 'stream').map((q) => 1 - Math.abs(q.z + 3 - z) / 45));
+  const by = (zones, z) => Math.max(0, ...zones.filter((q) => q.type === 'stream' || q.type === 'ford').map((q) => 1 - Math.abs(q.z + 3 - z) / 45));
   const sim = make(5); let heard = 0;
   carry(sim, 3000, 30, (z) => { const want = by([...sim.track.legs.values()].flatMap((l) => l.zones), z); assert(Math.abs(waterNear(sim.track, z) - want) < 1e-9, `at ${z.toFixed(0)} the stream is ${waterNear(sim.track, z)} loud, not ${want}`); if (want > 0.9) heard++; });
   assert(heard > 5, 'no stream on this road to hear'); sim.dispose();

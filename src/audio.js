@@ -2,7 +2,7 @@ import { clamp } from './sim/noise.js';
 
 /** How loud running water is at z: 1 in the middle of a stream, 0 from 45 m off. An endless road keeps its streams with each stretch of it. */
 export function waterNear(track, z) {
-  const of = (zones) => { let near = 0; for (const q of zones) if (q.type === 'stream') near = Math.max(near, clamp(1 - Math.abs(q.z + 3 - z) / 45, 0, 1)); return near; };
+  const of = (zones) => { let near = 0; for (const q of zones) if (q.type === 'stream' || q.type === 'ford') near = Math.max(near, clamp(1 - Math.abs(q.z + 3 - z) / 45, 0, 1)); return near; };
   if (!track.legs) return of(track.zones);
   let near = 0; for (const leg of track.legs.values()) near = Math.max(near, of(leg.zones));
   return near;

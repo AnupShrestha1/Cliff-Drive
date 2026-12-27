@@ -57,17 +57,20 @@ export class Dash {
     const b = boardOf(id), L = (this.L = LAYOUT[b]);
     this.img.src = url('dash_' + b);
     this.wheel.src = url('wheel_' + b);
+    this.board.classList.add('bare'); // no needles in mid-air while the picture is on its way
+    Promise.allSettled([this.img.decode(), this.wheel.decode()]).then(() => { if (this.id === id) this.board.classList.remove('bare'); });
     this.el.querySelector('.gb').src = url('goat_body'); this.goat.src = url('goat_head');
     this.svg.setAttribute('viewBox', `0 0 ${L.w} ${L.h}`);
     const r = L.bigR;
     this.svg.innerHTML = face(L.bigL, { max: 40, step: 10, label: 'km/h', big: 1, id: 'd-speed', minor: 4 })
       + face(r, { max: 30, step: 5, label: 'rpm x100', big: 1, red: [0.82, 1], id: 'd-rpm' })
       + `<text id="d-gear" x="${r[0]}" y="${n1(r[1] + r[2] * 0.72)}" font-size="${n1(r[2] * 0.4)}" font-weight="700" fill="#ffc629">1</text>`
+      + `<text id="d-hot" x="${L.bigL[0]}" y="${n1(L.bigL[1] + L.bigL[2] * 0.7)}" font-size="${n1(L.bigL[2] * 0.19)}" font-weight="700" fill="#4a2a26">BRAKES</text>`
       + face(L.smallT, { max: 4, step: 1, label: 'LOAD', red: [0, 0.25], id: 'd-load', minor: 1 })
       + face(L.smallB, { max: 4, step: 1, label: 'TRUCK', red: [0, 0.25], id: 'd-truck', minor: 1 });
     this.n = {};
     for (const k of ['speed', 'rpm', 'load', 'truck']) this.n[k] = { el: this.svg.querySelector('#d-' + k), d: { speed: L.bigL, rpm: L.bigR, load: L.smallT, truck: L.smallB }[k], v: 0 };
-    this.gear = this.svg.querySelector('#d-gear');
+    this.gear = this.svg.querySelector('#d-gear'); this.lamp = this.svg.querySelector('#d-hot'); this.hot = false;
     this.size = null;
   }
 
@@ -129,6 +132,8 @@ export class Dash {
     const g = t.gear < 0 ? 'R' : String(t.gear);
     if (g !== this.g) this.gear.textContent = this.g = g;
     else if (this.gear.textContent !== g) this.gear.textContent = g;
+    const hot = sim.heat > 0.55; // a lamp that is dark until the brakes begin to fade
+    if (hot !== this.hot) this.lamp.setAttribute('fill', (this.hot = hot) ? '#ff5a45' : '#4a2a26');
     this.wheel.style.transform = `rotate(${n1((-t.steer * 5.2 * 180) / Math.PI)}deg)`;
     if (dt <= 0) return;
     this.wet(dt, fall, snow, wipers);

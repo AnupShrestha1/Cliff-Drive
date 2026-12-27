@@ -55,7 +55,7 @@ export const TRUCKS = [
   },
   {
     id: 'euro', name: 'Euro Cab-over', model: 'euro', cost: 7000,
-    note: 'Three back axles and the strongest brakes. Smooth, but tall.',
+    note: 'Three back axles and strong brakes. Smooth, but tall.',
     mass: 10200, com: [0, 1.08, 0.45], inertia: [52000, 53000, 13200], power: 1.12, brake: 1.25,
     front: 3.95, back: -3.8,
     hinge: [1.15, -3.45], bed: { z0: -3.7, z1: 1.3, x: 1.13, y0: 1.35, y1: 2.65 },
@@ -77,7 +77,7 @@ export const TRUCKS = [
   },
   {
     id: 'longnose', name: 'Long-nose', model: 'longnose', cost: 12000,
-    note: 'The most power there is, behind a very long bonnet. Mind the bends.',
+    note: 'Plenty of power behind a very long bonnet. Mind the bends.',
     mass: 10400, com: [0, 1.04, 0.85], inertia: [60000, 61000, 12600], power: 1.35, brake: 1.08,
     front: 4.45, back: -3.8,
     hinge: [1.15, -3.35], bed: { z0: -3.7, z1: 0.9, x: 1.13, y0: 1.35, y1: 2.45 },

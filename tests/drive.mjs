@@ -14,7 +14,7 @@ for (const level of list) {
   const bot = new Bot(sim, { pace });
   const log = [];
   let steps = 0, worst = 0;
-  while (sim.state === 'drive' && !sim.atYard && sim.time < 300 && bot.still < 25) {
+  while (sim.state === 'drive' && !sim.atYard && sim.time < 500 && bot.still < 25) {
     const s0 = performance.now();
     sim.step(bot.input());
     worst = Math.max(worst, performance.now() - s0);
@@ -25,5 +25,6 @@ for (const level of list) {
   }
   const ms = performance.now() - t1;
   console.log(`${level.id}: ${sim.atYard ? 'REACHED YARD' : sim.state === 'fallen' ? 'FELL' : 'STUCK'} at z=${sim.truck.pos.z.toFixed(0)}/${sim.track.length} t=${sim.time.toFixed(0)}s stones=${sim.load.inBed}/${sim.total} dmg=${sim.truck.damage.toFixed(0)} | setup ${(t1 - t0).toFixed(0)}ms, ${(ms / steps).toFixed(2)}ms/step worst ${worst.toFixed(1)} | ${log.join(' ')}`);
+  if (!sim.atYard) process.exitCode = 1;
   sim.dispose();
 }

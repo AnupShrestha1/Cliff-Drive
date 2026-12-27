@@ -102,11 +102,11 @@ def lock():
     box(0, -.3, 0, 1.2, .95, .45, 'brass', .12, 8); frame([[(x, y + .3) for x, y in rrect(.86, 1.1, .42)], [(x, y + .3) for x, y in rrect(.56, .8, .27)]], 0, .06, .05, 'chrome'); cyl(0, -.2, .23, .12, .05, 'black'); box(0, -.4, .23, .09, .3, .04, 'black', .02)
     shoot('lock', 260, 300, 0, .06, 1.42)
 
-def rig(name, model):
+def rig(name, model, z=1.45, wide=7.7):
     O.import_scene.gltf(filepath=os.path.join(ME, '../../public/models/%s.glb' % model))
     sun = D.lights.new('s', 'SUN'); sun.energy = 4; so = D.objects.new('s', sun); so.rotation_euler = (math.radians(42), 0, math.radians(-34)); C.collection.objects.link(so)
-    at = Vector((0, -.1, 1.45)); p = at + Vector((-11, -13, 3.6)); q = (at - p).to_track_quat('-Z', 'Z' if False else 'Y')
-    shoot(name, 640, 400, cam=Matrix.Translation(p) @ q.to_matrix().to_4x4(), wide=7.7)
+    at = Vector((0, -.1, z)); p = at + Vector((-11, -13, 3.6)); q = (at - p).to_track_quat('-Z', 'Z' if False else 'Y')
+    shoot(name, 640, 400, cam=Matrix.Translation(p) @ q.to_matrix().to_4x4(), wide=wide)
 
 def go(): plates(); slab('btn_go', 'sun', 3, 1)
 def dark(): plates(); slab('btn_dark', 'coal', 2, 1, 'steel', False)
@@ -114,7 +114,8 @@ def red(): plates(); slab('btn_red', 'oxblood', 2, 1, 'chrome', False)
 JOBS = dict(logo=logo, btn_go=go, btn_dark=dark, btn_red=red, rim=rimmed, engine=engine, brakes=brakes, tyres=tyres, springs=springs, sides=sides, money=money, lock=lock,
     star=lambda: (plates(), star('star', 'sun', 'body')), star_no=lambda: (plates(), star('star_no', 'coal', 'body')),
     truck_tipper=lambda: rig('truck_tipper', 'truck'), truck_hauler=lambda: rig('truck_hauler', 'hauler'), truck_euro=lambda: rig('truck_euro', 'euro'), truck_longnose=lambda: rig('truck_longnose', 'longnose'),
-    **{'truck_' + t: (lambda t=t: rig('truck_' + t, t)) for t in ('trike', 'rocket', 'army', 'twelve', 'electric', 'dumper')})
+    **{'truck_' + t: (lambda t=t: rig('truck_' + t, t, *((1.85, 8.1) if t == 'rocket' else ()))) # its crown is tall
+        for t in ('trike', 'rocket', 'army', 'twelve', 'electric', 'dumper')})
 for k, f in JOBS.items():
     if names and k not in names: continue
     reset(); C.scene.cycles.samples = 40; f()
