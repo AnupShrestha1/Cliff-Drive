@@ -3,20 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<title>Khatra Ghat: Cliff Road Tipper</title>
-<meta name="description" content="Drive a loaded Indian tipper truck along crumbling cliff roads. Keep the boulders in the bed and the wheels on the ledge.">
-<meta name="theme-color" content="#17130e">
+<title>Cliff Drive: Mountain Tipper</title>
+<meta name="description" content="Drive a loaded tipper truck along crumbling cliff roads. Keep the boulders in the bed and the wheels on the ledge.">
+<meta name="theme-color" content="#14181b">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <script type="module" crossorigin src="./assets/index-FVPFzwOZ.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-BqIzdUds.css">
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cliff Drive">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <script type="module" crossorigin src="./assets/index-sVYf63ei.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-RS91OD0T.css">
 </head>
 <body class="booting">
 <canvas id="view" aria-label="The road"></canvas>
-<div id="mirror" hidden><i></i></div>
+<img id="mirror" class="mirror" alt="" hidden>
+<img id="mirror2" class="mirror" alt="" hidden>
+<div id="dash" hidden></div>
 <div id="hud" hidden></div>
 <div id="touch" hidden></div>
 <div id="toast" aria-live="polite"></div>
 <div id="screen"></div>
-<div id="curtain"><div class="gate"><b>HORN <em>OK</em> PLEASE</b><p id="curtain-name">Khatra Ghat</p><p id="curtain-tip">Loading 30 boulders. By hand.</p><div class="load"><i id="bar"></i></div></div></div>
+<div id="turn" role="alert"><svg viewBox="0 0 120 120" aria-hidden="true"><g><rect x="37" y="18" width="46" height="84" rx="8" fill="none" stroke="#f3f5f6" stroke-width="6"/><path d="M54 91h12" stroke="#ffc629" stroke-width="5" stroke-linecap="round"/></g></svg><b>Turn your phone sideways</b><p>The truck does not fit this way up.</p><button id="turn-it" class="go" hidden>Turn it for me</button><small>Nothing happens? Switch off the rotation lock in your phone's quick settings.</small></div>
+<div id="curtain"><img id="curtain-logo" src="./ui/logo.webp" alt="Cliff Drive"><div class="gate"><i id="curtain-sign"></i><p id="curtain-name" class="big">Loading up</p><p id="curtain-tip">60 boulders. By hand.</p><div class="load"><i id="bar"></i></div></div></div>
 </body>
 </html>
