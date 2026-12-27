@@ -74,7 +74,8 @@ export class Dash {
   place() {
     const L = this.L, W = innerWidth, H = innerHeight, tall = H > W;
     const w = Math.max(W, H * (tall ? 0.95 : 1.55)), k = w / L.w;
-    const up = Math.min(H * 0.44, (L.bigL[1] + L.bigL[2] * 0.76 - L.top) * k); // enough to see every needle all the way round
+    const thumb = H < 471 && document.body.classList.contains('touching'); // a phone: the board lies low, and the steering wheel on the glass shows the speed
+    const up = Math.min(H * (thumb ? 0.31 : 0.44), (L.bigL[1] + L.bigL[2] * 0.76 - L.top) * k); // enough to see every needle all the way round
     document.body.style.setProperty('--board', Math.round(up) + 'px');
     Object.assign(this.board.style, { width: w + 'px', height: L.h * k + 'px', left: (W - w) / 2 + 'px', top: H - up - L.top * k + 'px' });
     this.glassH = Math.round(H - up + 30);
@@ -83,8 +84,8 @@ export class Dash {
     Object.assign(this.wheel.style, { width: size + 'px', left: w / 2 - size / 2 + 'px', top: (L.top - 8) * k + 'px' });
     // the goat stands on the mountain side, clear of the mirror
     const l = this.side > 0;
-    const thumb = H < 471 && document.body.classList.contains('touching'); // on a phone, clear of the wheel and the horn as well
-    Object.assign(this.toy.style, { left: thumb ? (l ? '27%' : '66%') : l ? '18%' : '77%', bottom: (L.h - L.sit[l ? 0 : 1] - 9) * k + 'px' });
+    Object.assign(this.toy.style, { width: thumb ? '3.6%' : '', left: thumb ? (l ? '23%' : '71%') : l ? '18%' : '77%', // on a phone smaller, and between the road and the thumbs
+      bottom: (L.h - L.sit[l ? 0 : 1] - 9) * k + 'px' });
     this.size = 1;
   }
 

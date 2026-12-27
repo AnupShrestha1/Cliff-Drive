@@ -7,6 +7,7 @@
 <meta name="description" content="Drive a loaded tipper truck along crumbling cliff roads. Keep the boulders in the bed and the wheels on the ledge.">
 <meta name="theme-color" content="#14181b">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="manifest" href="./manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Cliff Drive">
@@ -24,7 +25,7 @@
 <div id="touch" hidden></div>
 <div id="toast" aria-live="polite"></div>
 <div id="screen"></div>
-<div id="turn" role="alert"><svg viewBox="0 0 120 120" aria-hidden="true"><g><rect x="37" y="18" width="46" height="84" rx="8" fill="none" stroke="#f3f5f6" stroke-width="6"/><path d="M54 91h12" stroke="#ffc629" stroke-width="5" stroke-linecap="round"/></g></svg><b>Turn your phone sideways</b><p>The truck does not fit this way up.</p><button id="turn-it" class="go" hidden>Turn it for me</button></div>
+<div id="turn" role="alert"><svg viewBox="0 0 120 120" aria-hidden="true"><g><rect x="37" y="18" width="46" height="84" rx="8" fill="none" stroke="#f3f5f6" stroke-width="6"/><path d="M54 91h12" stroke="#ffc629" stroke-width="5" stroke-linecap="round"/></g></svg><b>Turn your phone sideways</b><p>The truck does not fit this way up.</p><button id="turn-it" class="go" hidden>Turn it for me</button><small>Nothing happens? Switch off the rotation lock in your phone's quick settings.</small></div>
 <div id="curtain"><img id="curtain-logo" src="./ui/logo.webp" alt="Cliff Drive"><div class="gate"><i id="curtain-sign"></i><p id="curtain-name" class="big">Loading up</p><p id="curtain-tip">60 boulders. By hand.</p><div class="load"><i id="bar"></i></div></div></div>
 <script type="module" src="/src/main.js"></script>
 </body>

@@ -411,9 +411,10 @@ canvas.addEventListener('pointerdown', (e) => { audio.wake(); if (mode === 'fall
 canvas.addEventListener('pointermove', (e) => { if (!grab || grab.id !== e.pointerId || !view) return; view.rig.drag(e.clientX - grab.x, e.clientY - grab.y); grab.x = e.clientX; grab.y = e.clientY; });
 for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, () => (grab = null));
 addEventListener('pointerdown', () => audio.wake(), true);
+addEventListener('pointerup', fillOnce, { capture: true, once: true }); // sideways from the very first tap, menus included
 addEventListener('keydown', () => audio.wake(), true);
 addEventListener('resize', () => stage?.resize());
-const upright = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 600px)'); // the "turn your phone" screen is up
+const upright = matchMedia('(orientation: portrait) and (pointer: coarse)'); // the "turn your phone" screen is up
 upright.addEventListener('change', () => { if (upright.matches && mode === 'drive') act('pause'); });
 addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('visibilitychange', () => { audio.hold(document.hidden); if (document.hidden && mode === 'drive' && !window.__test) act('pause'); });

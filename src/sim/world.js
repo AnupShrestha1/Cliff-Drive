@@ -841,8 +841,9 @@ export class Sim {
         this.trailer?.body.setSoftCcdPrediction(0.6);
         this.emit('fallen', { over: this.over > 1.6 && below < 5 });
       }
-      if (this.level.endless) { // an empty bed, with the wheels still on the road, ends the run
-        this.empty = !this.load.inBed && up > 0.5 && truck.grounded > truck.wheels.length / 3 ? (this.empty || 0) + DT : 0;
+      if (this.level.endless) { // an empty bed ends the run, unless the truck is on its way over the edge: that comes first
+        const safe = (up > 0.5 && truck.grounded > truck.wheels.length / 3) || truck.vel.length() < 0.2;
+        this.empty = !this.load.inBed && safe ? (this.empty || 0) + DT : 0;
         if (this.state === 'drive' && this.empty > 1.6) { this.state = 'done'; this.emit('spent'); }
         return;
       }

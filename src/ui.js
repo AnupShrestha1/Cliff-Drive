@@ -66,7 +66,7 @@ export class UI {
     this.hud.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) this.act(b.dataset.do); });
     this.count = $('count'); this.needle = $('needle'); this.gearEl = $('gear'); this.hintEl = $('hint'); this.way = $('way'); this.trek = $('trek');
     const upright = $('turn-it');
-    if (canFill()) { upright.hidden = false; upright.addEventListener('click', () => fill()); }
+    if (canFill()) { upright.hidden = false; $('turn').addEventListener('click', () => fill()); }
     this.touchEl.innerHTML = `<img id="t-wheel" alt="Steering wheel" draggable="false">
       <button id="t-stop" aria-label="Brake and reverse"><i></i><span>BRAKE</span></button><button id="t-go" aria-label="Accelerate"><i></i><span>GO</span></button><button id="t-horn" aria-label="Horn"></button><div id="t-tip" hidden><button data-tip="1" aria-label="Tip up"></button><button data-tip="-1" aria-label="Tip down"></button></div>`;
     const T = this.input.touch, hold = (el, on, off) => {
@@ -190,7 +190,7 @@ export class UI {
     this.mk = key;
     // a fifth of the picture at most, whichever way the window is short; below the counter, and below the switches too where they reach that far
     const low = H < 471, plate = this.count.getBoundingClientRect(), sw = this.panel.getBoundingClientRect(), [gx, gy, gw, gh] = MIRROR.glass;
-    const h = Math.round(clamp(Math.min(H * 0.22, W * 0.15), 72, 260)), w = Math.round((h * gw) / gh), k = w / gw, edge = plate.left;
+    const h = Math.round(clamp(Math.min(H * (low ? 0.19 : 0.22), W * 0.15), low ? 64 : 72, 260)), w = Math.round((h * gw) / gh), k = w / gw, edge = plate.left;
     const pad = Math.round(edge + gx * k), under = !(low && this.touching) && edge + MIRROR.w * k + 6 > sw.left ? sw.bottom + 12 : plate.bottom + 8, y = Math.round(under + gy * k);
     document.body.style.setProperty('--under', Math.round(under + MIRROR.h * k * (low ? 0.81 : 1) + 8) + 'px');
     const at = (left) => ({ x: left ? pad : W - w - pad, y, w, h, left });

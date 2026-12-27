@@ -209,6 +209,7 @@ export class Flora {
     this.small = []; // what a phone stops drawing further off, where it would be a pixel or two
     this.shapes = {};
     const leaf = (this.leaf = new THREE.MeshLambertMaterial({ map: A.tex.foliage, alphaTest: 0.42, side: THREE.DoubleSide, color: theme.leaf || '#d8d2c0' }));
+    leaf.customProgramCacheKey = () => 'leaf' + (sprout || ''); // three.js goes by the words of the function below, which are the same with and without `sprout`
     leaf.onBeforeCompile = (s) => {
       s.uniforms.uTime = this.uTime;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;')

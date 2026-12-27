@@ -1,5 +1,13 @@
 import { clamp } from './sim/noise.js';
 
+/** How loud running water is at z: 1 in the middle of a stream, 0 from 45 m off. An endless road keeps its streams with each stretch of it. */
+export function waterNear(track, z) {
+  const of = (zones) => { let near = 0; for (const q of zones) if (q.type === 'stream') near = Math.max(near, clamp(1 - Math.abs(q.z + 3 - z) / 45, 0, 1)); return near; };
+  if (!track.legs) return of(track.zones);
+  let near = 0; for (const leg of track.legs.values()) near = Math.max(near, of(leg.zones));
+  return near;
+}
+
 /** All sound is made here, from arithmetic: engine, horn, gravel, rock, wind, and a cab radio that only knows one station. */
 export class Audio {
   constructor() { this.ctx = null; this.sound = true; this.music = true; this.engineOn = false; this.t = 0; }
@@ -210,7 +218,7 @@ export class Audio {
     const fall = sim.state === 'fallen' ? clamp(tr.vel.length() / 26, 0, 1) : 0;
     set(this.wind.gain, 0.22 + 0.14 * Math.sin(this.t * 0.31) + 0.08 * Math.sin(this.t * 0.83) + fall * 1.1, 0.2); set(this.windF.frequency, 300 + 110 * Math.sin(this.t * 0.23) + fall * 500, 0.2);
     set(this.rain.gain, theme?.wetness ? 0.035 + 0.03 * (sim.level.rain || 0) : 0, 0.3);
-    let near = 0; for (const z of sim.track.zones) if (z.type === 'stream') near = Math.max(near, clamp(1 - Math.abs(z.z + 3 - tr.pos.z) / 45, 0, 1));
+    const near = waterNear(sim.track, tr.pos.z);
     set(this.water.gain, near * near * 0.32, 0.2);
     const tip = inp && inp.tip && tr.tilt > 0.005 && tr.tilt < 0.895; set(this.pump.gain, tip ? 0.12 : 0); if (tip) set(this.pumpOsc.frequency, 120 + tr.tilt * 60);
     set(this.radioF.frequency, cabin ? 1500 : 1100); if (this.music) set(this.radio.gain, active === false ? 0.24 : cabin ? 0.17 : 0.07, 0.3);

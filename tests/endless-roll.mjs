@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Sim, roadPose } from '../src/sim/world.js';
 import { endlessLevel, LEG } from '../src/sim/endless.js';
+import { Track } from '../src/sim/track.js';
+import { LEVELS } from '../src/levels.js';
+import { waterNear } from '../src/audio.js';
 await RAPIER.init();
 const still = { throttle: 0, brake: 0, steer: 0, hand: true };
 const make = (seed, opts = {}) => new Sim(RAPIER, { level: endlessLevel(seed), stones: 0, ...opts });
@@ -91,6 +94,17 @@ const size = (sim) => ({ bodies: sim.world.bodies.len(), colliders: sim.world.co
   const spent = count(a, 5, () => still);
   assert.equal(spent.spent, 1); assert(!spent.fallen && !spent.done); assert.equal(a.state, 'done');
   a.dispose();
+  for (const [what, lean, up] of [['leaning on the rock', 1.15, 0.6], ['hanging on the edge', 0, 1.2]]) { // nobody can drive on from here, so an empty bed ends it all the same
+    const c = make(2, { stones: undefined }), { body, pos } = c.truck;
+    count(c, 1, () => still);
+    body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
+    body.setTranslation({ x: pos.x, y: pos.y + up, z: pos.z }, true);
+    body.setRotation({ x: 0, y: 0, z: Math.sin(lean / 2), w: Math.cos(lean / 2) }, true);
+    for (const s of c.stones) c.retire(s);
+    const n = count(c, 5, () => still);
+    assert.equal(c.state, 'done', `${what} with an empty bed, and the run goes on for ever`); assert(!n.fallen);
+    c.dispose();
+  }
   for (const seed of [2, 4, 6]) {
     const b = make(seed, { stones: undefined, startZ: 60 });
     assert.equal(b.load.inBed, 60, 'a full load, whatever road the last run was on');
@@ -100,5 +114,13 @@ const size = (sim) => ({ bodies: sim.world.bodies.len(), colliders: sim.world.co
     b.dispose();
   }
   console.log('ok   ends once, one way or the other');
+}
+{ // a stream is heard from 45 m off, also from the next hundred metres
+  const by = (zones, z) => Math.max(0, ...zones.filter((q) => q.type === 'stream').map((q) => 1 - Math.abs(q.z + 3 - z) / 45));
+  const sim = make(5); let heard = 0;
+  carry(sim, 3000, 30, (z) => { const want = by([...sim.track.legs.values()].flatMap((l) => l.zones), z); assert(Math.abs(waterNear(sim.track, z) - want) < 1e-9, `at ${z.toFixed(0)} the stream is ${waterNear(sim.track, z)} loud, not ${want}`); if (want > 0.9) heard++; });
+  assert(heard > 5, 'no stream on this road to hear'); sim.dispose();
+  for (const level of LEVELS) { const track = new Track(level); for (let z = 0; z < track.length; z += 5) assert.equal(waterNear(track, z), by(track.zones, z)); }
+  console.log('ok   streams are heard');
 }
 console.log('PASS endless roll');

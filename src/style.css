@@ -112,7 +112,7 @@ kbd { font: 700 .92em/1 var(--en); display: inline-block; min-width: 1.5em; padd
 #turn b { font: 800 34px/1.05 var(--en); margin-top: 18px; } #turn p { margin: 8px 0 0; font-size: 19px; color: var(--mute); }
 @keyframes turn { 0%, 25% { transform: none; } 60%, 100% { transform: rotate(-90deg); } }
 @media (prefers-reduced-motion: reduce) { #turn g { animation: none; transform: rotate(-90deg); } }
-@media (orientation: portrait) and (pointer: coarse) and (max-width: 600px) { #turn { display: grid; } }
+@media (orientation: portrait) and (pointer: coarse) { #turn { display: grid; } }
 
 /* in the yard the tip buttons take the bottom, so the hint goes up under the switches */
 .touching:has(#t-tip:not([hidden])) #hint { bottom: auto; top: calc(var(--top) + 126px); max-width: min(560px, 100vw - 300px); }

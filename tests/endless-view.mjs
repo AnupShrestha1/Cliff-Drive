@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Texture, Group } from 'three';
 import { A } from '../src/view/assets.js';
-import { sheetGeometry } from '../src/view/terrain.js';
+import { sheetGeometry, Flora } from '../src/view/terrain.js';
 import { EndlessTerrain } from '../src/view/endlessterrain.js';
 import { themeOf } from '../src/view/levelview.js';
 import { EndlessTrack, endlessLevel } from '../src/sim/endless.js';
@@ -23,6 +23,19 @@ for (const n of ['rock', 'rock_n', 'dirt', 'dirt_n', 'grass', 'foliage']) A.tex[
   }
   assert(most < 0.001, `pieces differ by ${most} where they meet`);
   console.log('ok   no seams');
+}
+
+{ // three.js keeps one program for everything with the same key, so what is written differently needs a key of its own, or one road's plants are drawn the way the other's are
+  const theme = themeOf(endlessLevel(3)), made = new Map();
+  for (const sprout of [undefined, [165, 235], [100, 200]]) for (const low of [false, true]) {
+    const { leaf } = new Flora(theme, low, sprout), s = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <normal_fragment_begin>' };
+    leaf.onBeforeCompile(s);
+    const key = leaf.customProgramCacheKey(), text = s.vertexShader + s.fragmentShader;
+    assert.equal(made.get(key) ?? text, text, `plants that grow in at ${sprout} share a program with plants that do not`);
+    made.set(key, text);
+  }
+  assert.equal(made.size, 3);
+  console.log('ok   every kind of leaf has its own program');
 }
 
 /** Everything drawn: how many meshes and points, and which stretch of road they cover without a hole. */

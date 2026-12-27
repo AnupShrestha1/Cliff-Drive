@@ -17,5 +17,5 @@ export async function fill(on = true) {
   } catch { /* the browser said no: play on in the window */ }
 }
 let asked = false;
-/** Once a visit, as the first road starts. Whoever leaves full screen after that is not dragged back. Never inside a game portal's frame, which has its own button. */
-export function fillOnce() { if (asked || !PHONE || window.top !== window || !canFill()) return; asked = true; if (!filled()) fill(); }
+/** Once a visit, at the first tap, or as the first road starts if the browser refused that. Whoever leaves full screen after that is not dragged back. Never inside a game portal's frame, which has its own button. */
+export function fillOnce() { if (asked || !PHONE || window.top !== window || !canFill()) return; asked = true; if (!filled()) fill().then(() => (asked = filled())); }
